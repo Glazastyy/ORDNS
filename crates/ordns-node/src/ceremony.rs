@@ -145,6 +145,9 @@ struct Board {
     items: Mutex<[Option<Bytes>; 5]>,
     shares: Mutex<Option<Vec<[u8; 32]>>>,
     done: Mutex<HashSet<u64>>,
+    /// Why we gave up, and who has been told.
+    aborted: Mutex<Option<String>>,
+    told: Mutex<HashSet<u64>>,
     /// Misbehaviour under test: (phase, recipient, payload) -> payload.
     #[cfg(test)]
     tamper: Option<Tamper>,
@@ -177,7 +180,15 @@ impl Service for Board {
         } else {
             self.items.lock().unwrap().get(phase as usize).cloned().flatten()
         };
-        let payload = payload.ok_or(Error::Unavailable("not there yet".into()))?;
+        let Some(payload) = payload else {
+            return Err(match &*self.aborted.lock().unwrap() {
+                Some(why) => {
+                    self.told.lock().unwrap().insert(from);
+                    Error::Malformed(format!("gave up: {why}"))
+                }
+                None => Error::Unavailable("not there yet".into()),
+            });
+        };
         #[cfg(test)]
         let payload = match &self.tamper {
             Some(t) => Bytes(t(phase, from, payload.0)),
@@ -220,7 +231,11 @@ impl Run<'_> {
                     return Ok(payload.0);
                 }
                 Ok(_) => bail!("participant {j} answered nonsense"),
-                Err(e @ Error::Malformed(_)) => bail!("participant {j}: {e}"),
+                Err(e @ Error::Malformed(_)) => {
+                    // Someone else's words, on their way to our terminal.
+                    let e: String = e.to_string().chars().filter(|c| !c.is_control()).take(300).collect();
+                    bail!("participant {j}: {e}")
+                }
                 Err(e) => e,
             };
             if Instant::now() > self.deadline {
@@ -289,20 +304,28 @@ async fn run_with(
         items: Mutex::default(),
         shares: Mutex::default(),
         done: Mutex::default(),
+        aborted: Mutex::default(),
+        told: Mutex::default(),
         #[cfg(test)]
         tamper,
     });
     let endpoint = serve(seat.listen, &seat.identity, board.clone())?;
     let r = Run { plan, board: board.clone(), caller: Caller::new()?, deadline: Instant::now() + patience };
     let out = rounds(&r, base.as_ref(), previous).await;
-    if out.is_ok() {
-        // The others still need our confirmation.
-        let others = plan.participants.len() - 1;
-        while board.done.lock().unwrap().len() < others && Instant::now() < r.deadline {
-            tokio::time::sleep(Duration::from_millis(100)).await;
+    // The others still need our confirmation or, if we gave up, what we have
+    // already disclosed: leaving at once would make us look like the culprit.
+    let (served, until) = match &out {
+        Ok(_) => (&board.done, r.deadline),
+        Err(e) => {
+            *board.aborted.lock().unwrap() = Some(format!("{e:#}"));
+            (&board.told, r.deadline.min(Instant::now() + Duration::from_secs(10)))
         }
-        tokio::time::sleep(Duration::from_millis(300)).await;
+    };
+    let others = plan.participants.len() - 1;
+    while served.lock().unwrap().len() < others && Instant::now() < until {
+        tokio::time::sleep(Duration::from_millis(100)).await;
     }
+    tokio::time::sleep(Duration::from_millis(300)).await;
     endpoint.close(0u32.into(), b"done");
     let _ = tokio::time::timeout(Duration::from_secs(1), endpoint.wait_idle()).await;
     out
@@ -369,7 +392,10 @@ mod tests {
     use curve25519_dalek::scalar::Scalar;
 
     fn free_port() -> SocketAddr {
-        std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap()
+        // Below the ephemeral range, where any outgoing socket could take it.
+        static NEXT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0);
+        let i = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        ([127, 0, 0, 1], 12_900 + (std::process::id() % 20) as u16 * 1000 + i).into()
     }
     fn setup(n: usize, t: u64) -> (Plan, Vec<Seat>) {
         let seats: Vec<Seat> = (0..n).map(|_| Seat::generate(free_port()).unwrap()).collect();
@@ -430,7 +456,7 @@ mod tests {
             (SHARE, 3) => Scalar::from(7u64).to_bytes().to_vec(),
             _ => p,
         };
-        let r = all(&plan, &seats, None, Some(Box::new(bad)), 3).await;
+        let r = all(&plan, &seats, None, Some(Box::new(bad)), 8).await;
         assert!(blame(&r, 2).contains("bad share from dealer 1"));
         assert!(r.iter().all(Result::is_err), "no one may finish without everyone's confirmation");
 
@@ -439,8 +465,11 @@ mod tests {
         let other = plan.session().deal(1, false).0.to_cbor();
         let d = other.clone();
         let swap = move |phase, to, p| if (phase, to) == (DEAL, 2) { d.clone() } else { p };
-        let r = all(&plan, &seats, None, Some(Box::new(swap)), 3).await;
+        let r = all(&plan, &seats, None, Some(Box::new(swap)), 8).await;
         assert!(blame(&r, 1).contains("participant 1 changed its dealing"));
+        // The third saw nothing wrong itself, but learns who objected and why.
+        assert!(blame(&r, 2).contains("participant 2"), "{}", blame(&r, 2));
+        assert!(blame(&r, 2).contains("participant 1 changed its dealing"), "{}", blame(&r, 2));
 
         // Consistent equivocation: a different commitment and dealing for one.
         let (plan, seats) = setup(3, 2);
@@ -450,7 +479,7 @@ mod tests {
             (DEAL, 2) => other.clone(),
             _ => p,
         };
-        let r = all(&plan, &seats, None, Some(Box::new(split)), 3).await;
+        let r = all(&plan, &seats, None, Some(Box::new(split)), 8).await;
         assert!(r.iter().all(Result::is_err));
         assert!(blame(&r, 2).contains("equivocated"), "{}", blame(&r, 2));
 
