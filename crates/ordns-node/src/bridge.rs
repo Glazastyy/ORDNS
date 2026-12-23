@@ -68,7 +68,11 @@ impl Drop for Bridge {
 pub enum Server {
     Unbound,
     Bind,
+    /// Recursor 5.1 and later, whose configuration is YAML.
     Powerdns,
+    /// Recursor up to 5.0.
+    #[value(name = "powerdns4")]
+    PowerdnsOld,
     Knot,
     Dnsmasq,
     Coredns,
@@ -109,6 +113,15 @@ pub fn snippet(server: Server, bridge: SocketAddr, scopes: &[Name]) -> String {
         }
         Server::Powerdns => {
             let to = addr(bridge, ':');
+            let zones = each(&|s| format!("    - zone: '{s}'\n      forwarders: ['{to}']\n"));
+            let nta = each(&|s| format!("    - name: '{s}'\n      reason: verified by ORDNS\n"));
+            format!(
+                "# As a file of its own, in the directory named by recursor.include_dir.\n\
+                 recursor:\n  forward_zones:\n{zones}dnssec:\n  negative_trustanchors:\n{nta}"
+            )
+        }
+        Server::PowerdnsOld => {
+            let to = addr(bridge, ':');
             let zones = each(&|s| format!("forward-zones+={s}={to}\n"));
             let nta = each(&|s| format!("# addNTA(\"{s}\", \"verified by ORDNS\")\n"));
             format!("{zones}# in the file named by lua-config-file, without the comment marks:\n{nta}")
@@ -141,5 +154,26 @@ fn addr(a: SocketAddr, sep: char) -> String {
     match a {
         SocketAddr::V6(a) if sep == ':' => format!("[{}]:{}", a.ip(), a.port()),
         a => format!("{}{sep}{}", a.ip(), a.port()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::ValueEnum;
+
+    /// That the servers accept these is tested by `scripts/existing-dns.sh`.
+    #[test]
+    fn snippets_name_every_scope_and_the_bridge() {
+        let scopes = ["example", "xn--bcher-kva.test"].map(|s| Name::parse(s).unwrap());
+        for v4 in [true, false] {
+            let ip = if v4 { "192.0.2.1" } else { "2001:db8::1" };
+            for s in Server::value_variants() {
+                let t = snippet(*s, SocketAddr::new(ip.parse().unwrap(), 5300), &scopes);
+                for part in ["example", "xn--bcher-kva.test", ip, "5300"] {
+                    assert!(t.contains(part), "{s:?} lacks {part}:\n{t}");
+                }
+            }
+        }
     }
 }

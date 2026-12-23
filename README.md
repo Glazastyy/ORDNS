@@ -100,10 +100,10 @@ Medido em uma máquina virtual de 4 núcleos (Xeon a 2,3 GHz), sem GPU:
 
 | Operação | Ciclos da zkVM | Geração | Verificação | Tamanho |
 |---|---|---|---|---|
-| Revogar | 2,7 milhões | cerca de 27 min | 18 ms | 223 KB |
-| Publicar | 9,5 milhões | ainda não medida | ainda não medida | ainda não medido |
+| Revogar | 2,7 milhões | cerca de 30 min | 18 ms | 223 KB |
+| Publicar | 9,5 milhões | cerca de 1 h 36 min | — | — |
 
-O tempo de revogação é pessimista: a máquina compilava e testava outras coisas durante a medição.
+Os tempos são pessimistas: a máquina compilava e testava outras coisas durante a medição.
 
 O modo de laboratório confere a mesma relação no publicador e assina o resultado com uma chave pública e
 conhecida. Ele não vaza credenciais, mas qualquer um pode forjá-lo. Um nó só o aceita com opção explícita.

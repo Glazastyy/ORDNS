@@ -84,11 +84,31 @@ if have named; then
   start bind.log named -g -c "$PWD/bind.conf"; ran+=(bind:5402)
 fi
 if have pdns_recursor; then
-  "$ordns" connect powerdns > pdns.snippet; mkdir -p pdns
-  { echo "local-address=127.0.0.1"; echo "local-port=5403"; echo "socket-dir=$PWD/pdns"; echo "dnssec=validate"
-    echo "lua-config-file=$PWD/pdns/nta.lua"; echo "forward-zones=legado.corp=127.0.0.1:5399"
-    cat pdns.snippet; } > pdns/recursor.conf
-  { sed -n 's/^# \(addNTA\)/\1/p' pdns.snippet; echo 'addNTA("corp", "test")'; } > pdns/nta.lua
+  mkdir -p pdns/include; version=$(pdns_recursor --version 2>&1 | grep -o 'Recursor [0-9]*\.[0-9]*' | head -1)
+  case $version in
+    "Recursor 4."*|"Recursor 5.0")
+      "$ordns" connect powerdns4 > pdns.snippet
+      { echo "local-address=127.0.0.1"; echo "local-port=5403"; echo "socket-dir=$PWD/pdns"; echo "dnssec=validate"
+        echo "lua-config-file=$PWD/pdns/nta.lua"; echo "forward-zones=legado.corp=127.0.0.1:5399"
+        cat pdns.snippet; } > pdns/recursor.conf
+      { sed -n 's/^# \(addNTA\)/\1/p' pdns.snippet; echo 'addNTA("corp", "test")'; } > pdns/nta.lua ;;
+    *)
+      "$ordns" connect powerdns > pdns/include/ordns.yml
+      cat > pdns/recursor.yml <<C
+incoming:
+  listen: ['127.0.0.1:5403']
+recursor:
+  socket_dir: $PWD/pdns
+  include_dir: $PWD/pdns/include
+  forward_zones:
+    - zone: legado.corp
+      forwarders: ['127.0.0.1:5399']
+dnssec:
+  validation: validate
+  negative_trustanchors:
+    - name: corp
+C
+  esac
   start pdns.log pdns_recursor --config-dir="$PWD/pdns" --daemon=no; ran+=(powerdns:5403)
 fi
 if have kresd; then

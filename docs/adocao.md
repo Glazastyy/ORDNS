@@ -30,9 +30,9 @@ ordns connect unbound      # ou bind, powerdns, knot, dnsmasq, coredns, resolved
 
 | Servidor | Versão ensaiada | Observação |
 |---|---|---|
-| Unbound | 1.19.2, com validação DNSSEC | não guarda cópia: a ponte já é o cache |
-| BIND | 9.18.39, com validação DNSSEC | `validate-except` vai dentro de `options` |
-| PowerDNS Recursor | 4.9.3, com validação DNSSEC | formato antigo de configuração; o YAML da série 5 não foi ensaiado |
+| Unbound | 1.19.2 e 1.24.2, com validação DNSSEC | não guarda cópia: a ponte já é o cache |
+| BIND | 9.18.39 e 9.20.24, com validação DNSSEC | `validate-except` vai dentro de `options` |
+| PowerDNS Recursor | 5.3.5 e 4.9.3, com validação DNSSEC | `powerdns` gera YAML; até a 5.0, use `powerdns4` |
 | Knot Resolver | 5.7.2 | não guarda cópia |
 | dnsmasq | 2.91 | |
 | CoreDNS | 1.15.0 | só com `forward`, ou com o plugin abaixo |

@@ -218,6 +218,9 @@ fn row(what: &str, s: &Series) {
         stats::percentile(&v, 0.5)
     });
     let n = s.ms.len() + s.failures;
+    if s.ms.is_empty() {
+        return println!("| {what} | {n} | — | — | — | {} | 100.0 % |", s.bytes);
+    }
     println!(
         "| {what} | {n} | {:.1} [{lo:.1}; {hi:.1}] | {:.1} | {:.1} | {} | {:.1} % |",
         p(0.5),
