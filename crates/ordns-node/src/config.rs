@@ -25,6 +25,12 @@ pub struct Directory {
     pub relays: Vec<Peer>,
     #[serde(default)]
     pub gateways: Vec<GatewayInfo>,
+    /// Public keys of the evaluators' blind tokens, in index order.
+    #[serde(default)]
+    pub token_keys: Vec<String>,
+    /// Whether evaluators serve only requests carrying a token.
+    #[serde(default)]
+    pub tokens_required: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -56,6 +62,14 @@ pub enum Role {
         shares: Vec<ShareFile>,
         /// EVAL requests allowed per source address and second.
         rate_per_second: u32,
+        /// Secret key for issuing blind tokens.
+        #[serde(default)]
+        token_key: Option<String>,
+        #[serde(default)]
+        tokens_required: bool,
+        /// Journal of spent tokens.
+        #[serde(default)]
+        spent: Option<PathBuf>,
     },
     Validator {
         signing_key: String,
@@ -70,6 +84,10 @@ pub enum Role {
     Gateway {
         /// Seed of the HPKE key pair.
         key_seed: String,
+        /// Submissions of all publishers arriving within this window leave
+        /// together, in random order.
+        #[serde(default)]
+        batch_ms: u64,
     },
 }
 
@@ -108,8 +126,32 @@ pub struct NodeConfig {
     /// Accept forgeable laboratory proofs. Never set outside a lab.
     #[serde(default)]
     pub insecure_lab_proofs: bool,
+    /// Address under which other nodes may discover this one.
+    #[serde(default)]
+    pub advertise: Option<SocketAddr>,
     #[serde(flatten)]
     pub role: Role,
+    /// Where this configuration was read from.
+    #[serde(skip)]
+    pub path: Option<PathBuf>,
+}
+
+impl NodeConfig {
+    pub fn load(path: &Path) -> Result<Self> {
+        Ok(NodeConfig { path: Some(path.into()), ..read_json(path)? })
+    }
+
+    /// Reads, modifies and writes a node file under a lock, so that the
+    /// running evaluator and a key ceremony do not undo each other's changes.
+    pub fn update(path: &Path, f: impl FnOnce(&mut Self) -> Result<bool>) -> Result<Self> {
+        let lock = std::fs::File::create(path.with_extension("lock"))?;
+        lock.lock().context("locking the node file")?;
+        let mut c = Self::load(path)?;
+        if f(&mut c)? {
+            write_json(path, &c, true)?;
+        }
+        Ok(c)
+    }
 }
 
 pub fn hex32(s: &str) -> Result<[u8; 32]> {
@@ -118,12 +160,20 @@ pub fn hex32(s: &str) -> Result<[u8; 32]> {
 
 pub fn read_json<T: DeserializeOwned>(p: &Path) -> Result<T> {
     let b = std::fs::read(p).with_context(|| format!("reading {}", p.display()))?;
+    let pass = crate::secret::passphrase();
+    let b = crate::secret::open_json(pass.as_ref().map(|p| p.as_str()), b)
+        .with_context(|| format!("opening {}", p.display()))?;
     serde_json::from_slice(&b).with_context(|| format!("parsing {}", p.display()))
 }
 
-/// Writes atomically; `secret` files are readable by the owner only.
+/// Writes atomically; `secret` files are readable by the owner only, and
+/// encrypted if the environment provides a passphrase.
 pub fn write_json<T: Serialize>(p: &Path, v: &T, secret: bool) -> Result<()> {
-    write_file(p, &serde_json::to_vec_pretty(v)?, secret)
+    let json = zeroize::Zeroizing::new(serde_json::to_vec_pretty(v)?);
+    match crate::secret::passphrase().filter(|_| secret) {
+        Some(pass) => write_file(p, &crate::secret::seal_json(&pass, &json)?, true),
+        None => write_file(p, &json, secret),
+    }
 }
 
 pub fn write_file(p: &Path, bytes: &[u8], secret: bool) -> Result<()> {

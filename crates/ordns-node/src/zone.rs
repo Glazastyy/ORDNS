@@ -20,6 +20,48 @@ pub struct RequestFile {
     pub apex: String,
     pub zone_public_key: String,
     pub quota_commitment: String,
+    /// Offline key that can later move the zone to new keys.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recovery_public_key: Option<String>,
+    /// Present in a recovery request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recovery_signature: Option<String>,
+}
+
+impl RequestFile {
+    fn recovery_bytes(&self) -> Vec<u8> {
+        let (a, z, q) = (&self.apex, &self.zone_public_key, &self.quota_commitment);
+        ordns_core::labelled!("ORDNS/zone-recovery/v1", a, z, q)
+    }
+}
+
+/// Kept offline by the holder, for the day the zone file is lost or stolen.
+#[derive(Serialize, Deserialize)]
+pub struct RecoveryFile {
+    pub apex: String,
+    pub recovery_key: String,
+}
+
+impl RecoveryFile {
+    pub fn generate(apex: &Name) -> Self {
+        RecoveryFile { apex: apex.to_string(), recovery_key: hex::encode(random32()) }
+    }
+    fn key(&self) -> Result<SigningKey> {
+        Ok(SigningKey::from_bytes(&hex32(&self.recovery_key)?))
+    }
+    pub fn public(&self) -> Result<String> {
+        Ok(hex::encode(self.key()?.verifying_key().to_bytes()))
+    }
+    /// Asks the authority to move the zone to the keys in `new`.
+    pub fn request(&self, new: &Zone) -> Result<RequestFile> {
+        let mut r = new.request()?;
+        if r.apex != self.apex {
+            bail!("the recovery key belongs to {}", self.apex);
+        }
+        let sig = ed25519_dalek::Signer::sign(&self.key()?, &r.recovery_bytes());
+        r.recovery_signature = Some(hex::encode(sig.to_bytes()));
+        Ok(r)
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -55,6 +97,8 @@ pub struct ZoneFile {
     pub zone_key: String,
     pub quota_secret: String,
     pub grant: Option<GrantFile>,
+    #[serde(default)]
+    pub recovery_public_key: Option<String>,
     /// Next unspent quota index of `quota_epoch`.
     pub quota_epoch: u64,
     pub quota_next: u64,
@@ -69,6 +113,10 @@ pub struct Zone {
 
 impl Zone {
     pub fn create(path: &Path, apex: &Name) -> Result<Self> {
+        Self::create_recoverable(path, apex, None)
+    }
+
+    pub fn create_recoverable(path: &Path, apex: &Name, recovery: Option<&RecoveryFile>) -> Result<Self> {
         if path.exists() {
             bail!("{} already exists", path.display());
         }
@@ -77,6 +125,7 @@ impl Zone {
             zone_key: hex::encode(random32()),
             quota_secret: hex::encode(random32()),
             grant: None,
+            recovery_public_key: recovery.map(RecoveryFile::public).transpose()?,
             quota_epoch: 0,
             quota_next: 0,
             inventory: BTreeMap::new(),
@@ -99,6 +148,8 @@ impl Zone {
             apex: self.file.apex.clone(),
             zone_public_key: hex::encode(self.key()?.verifying_key().to_bytes()),
             quota_commitment: hex::encode(quota_commitment(&hex32(&self.file.quota_secret)?)),
+            recovery_public_key: self.file.recovery_public_key.clone(),
+            recovery_signature: None,
         })
     }
     pub fn install(&mut self, g: GrantFile) -> Result<()> {
@@ -228,6 +279,8 @@ pub struct Issued {
     #[serde(flatten)]
     pub file: GrantFile,
     pub quota_commitment: String,
+    #[serde(default)]
+    pub recovery_public_key: Option<String>,
     pub revoked: bool,
 }
 
@@ -242,6 +295,14 @@ impl Registrar {
         let (apex, t) = (Name::parse(&r.apex)?, now());
         for i in self.issued.iter().filter(|i| !i.revoked && i.file.not_after > t) {
             let other = Name::parse(&i.file.apex)?;
+            // Renewal by the same holder. Keeping the quota commitment also
+            // keeps the nullifiers, so the day's budget does not start over.
+            if other == apex
+                && i.quota_commitment == r.quota_commitment
+                && hex::encode(i.file.parse()?.0.zone_public_key) == r.zone_public_key
+            {
+                continue;
+            }
             if apex.is_within(&other) || other.is_within(&apex) {
                 bail!("{apex} overlaps the live grant for {other}; revoke that one first");
             }
@@ -258,8 +319,28 @@ impl Registrar {
         self.issued.push(Issued {
             file: file.clone(),
             quota_commitment: r.quota_commitment.clone(),
+            recovery_public_key: r.recovery_public_key.clone(),
             revoked: false,
         });
         Ok(file)
+    }
+
+    /// Positions of the live grants of `apex`.
+    pub fn live(&self, apex: &Name) -> Vec<usize> {
+        let (apex, t) = (apex.to_string(), now());
+        let live = |i: &Issued| i.file.apex == apex && !i.revoked && i.file.not_after > t;
+        (0..self.issued.len()).filter(|i| live(&self.issued[*i])).collect()
+    }
+
+    /// Checks a recovery request against the key registered for the apex.
+    /// The grants at the returned positions must be revoked before issuing.
+    pub fn verify_recovery(&self, r: &RequestFile) -> Result<Vec<usize>> {
+        let live = self.live(&Name::parse(&r.apex)?);
+        let registered = live.iter().rev().find_map(|i| self.issued[*i].recovery_public_key.clone());
+        let pk = hex32(&registered.context("no recovery key was registered for that apex")?)?;
+        let sig = hex::decode(r.recovery_signature.as_ref().context("not a recovery request")?)?;
+        let sig = sig.try_into().ok().context("signature length")?;
+        verify_sig(&pk, &r.recovery_bytes(), &sig).context("the recovery signature is invalid")?;
+        Ok(live)
     }
 }

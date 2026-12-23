@@ -2,11 +2,12 @@
 //! (section 7.4). Every node it talks to is untrusted; any violated check
 //! is an error, never an answer.
 
-use crate::config::{write_file, Directory, GatewayInfo};
+use crate::config::{hex32, write_file, Directory, GatewayInfo};
 use crate::msg::*;
 use crate::net::{Caller, Peer};
 use crate::node::now;
 use crate::roles::call_oblivious;
+use crate::tokens::{Pending, Token};
 use futures_util::stream::{FuturesUnordered, StreamExt};
 use ordns_core::cbor::{Bytes, Cbor};
 use ordns_core::hash::{Hash, ZERO};
@@ -24,7 +25,7 @@ use rand_core::{OsRng, RngCore};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
 use tokio::task::JoinSet;
 use tracing::{debug, warn};
@@ -43,6 +44,62 @@ pub struct Options {
     pub insecure_lab_proofs: bool,
     /// Where to persist the newest checkpoint seen, against rollback.
     pub state_file: Option<PathBuf>,
+    /// Encrypted cache of index material and tokens.
+    pub cache: Option<Cache>,
+    /// Always ask the network, even for answers verified moments ago.
+    pub fresh: bool,
+    /// Wait a random time up to this before submitting, so that the moment
+    /// of publication tells less about who published.
+    pub max_delay: Duration,
+}
+
+/// Location of the encrypted cache and of its key. Keep the key on another
+/// device or volume to protect the cache of a machine that is lost.
+#[derive(Clone, Debug)]
+pub struct Cache {
+    pub file: PathBuf,
+    pub key: PathBuf,
+}
+
+cbor_struct! {
+#[derive(Clone)]
+pub struct CachedMaterial {
+    pub generation: u64,
+    pub name: Name,
+    pub index: [u8; 32],
+    pub read_key: [u8; 32],
+}
+}
+
+cbor_struct! {
+#[derive(Clone, Default)]
+pub struct CacheContents {
+    pub material: Vec<CachedMaterial>,
+    /// Unspent tokens of each evaluator, in directory order.
+    pub tokens: Vec<Vec<Token>>,
+}
+}
+
+const CACHE_AAD: &[u8] = b"ORDNS/client-cache/v1";
+
+impl Cache {
+    fn key(&self) -> anyhow::Result<[u8; 32]> {
+        if !self.key.exists() {
+            write_file(&self.key, hex::encode(random32()).as_bytes(), true)?;
+        }
+        hex32(std::fs::read_to_string(&self.key)?.trim())
+    }
+    fn load(&self) -> anyhow::Result<CacheContents> {
+        if !self.file.exists() {
+            return Ok(CacheContents::default());
+        }
+        let plain = crate::secret::open(&self.key()?, CACHE_AAD, &std::fs::read(&self.file)?)?;
+        Ok(CacheContents::from_cbor(&plain)?)
+    }
+    fn store(&self, c: &CacheContents) -> anyhow::Result<()> {
+        let plain = zeroize::Zeroizing::new(c.to_cbor());
+        write_file(&self.file, &crate::secret::seal(&self.key()?, CACHE_AAD, &plain), true)
+    }
 }
 
 /// Authenticated outcome of a resolution. Everything else is an [`Error`].
@@ -83,6 +140,11 @@ struct Session {
     trust: Trust,
     revoked: Smt<u64>,
     material: HashMap<(u64, Name), Material>,
+    tokens: Vec<Vec<Token>>,
+    /// Records verified at a checkpoint that may still be fresh.
+    answers: HashMap<Name, (Option<Record>, Checkpoint)>,
+    /// Whether the cache on disk is behind.
+    dirty: bool,
 }
 
 pub struct Client {
@@ -95,9 +157,10 @@ pub struct Client {
     evaluation: Caller,
     reading: Caller,
     submission: Caller,
+    issuance: Caller,
 }
 
-fn shuffled<T>(mut v: Vec<T>) -> Vec<T> {
+pub(crate) fn shuffled<T>(mut v: Vec<T>) -> Vec<T> {
     for i in (1..v.len()).rev() {
         v.swap(i, (OsRng.next_u64() % (i as u64 + 1)) as usize);
     }
@@ -133,15 +196,39 @@ impl Client {
         } else {
             None
         };
+        let cached = match &opts.cache {
+            Some(c) => c.load().unwrap_or_else(|e| {
+                // Only a cache: starting over is always safe.
+                warn!("discarding the local cache: {e:#}");
+                CacheContents::default()
+            }),
+            None => CacheContents::default(),
+        };
+        let mut material = HashMap::new();
+        for m in &cached.material {
+            let x = Material { index: m.index, read_key: m.read_key };
+            material.insert((m.generation, m.name.clone()), x);
+        }
+        let mut tokens = cached.tokens;
+        tokens.resize(dir.evaluators.len(), vec![]);
+        let session = Session {
+            trust,
+            revoked: Smt::new(&REVOKED),
+            material,
+            tokens,
+            answers: HashMap::new(),
+            dirty: false,
+        };
         Ok(Client {
             network_id: genesis.manifest.network_id.clone(),
             dir,
             opts,
             route,
-            session: Mutex::new(Session { trust, revoked: Smt::new(&REVOKED), material: HashMap::new() }),
+            session: Mutex::new(session),
             evaluation: Caller::new()?,
             reading: Caller::new()?,
             submission: Caller::new()?,
+            issuance: Caller::new()?,
         })
     }
 
@@ -251,6 +338,10 @@ impl Client {
             }
         }
         drop(asks);
+        // With nobody answering, reads would only add up more timeouts.
+        if found.is_empty() {
+            return Err(last_err);
+        }
         // Oldest first: each accepted one then has to extend the previous.
         found.sort_by_key(|(c, _)| c.height());
         for (c, peer) in &found {
@@ -283,20 +374,68 @@ impl Client {
 
     // ---- tVOPRF ---------------------------------------------------------
 
+    /// One token per evaluator, if this client should use them. They are
+    /// fetched directly, in batches: the evaluators learn who was issued
+    /// tokens but, thanks to blinding, not which evaluations they pay for.
+    async fn take_tokens(&self, s: &mut Session) -> Vec<Option<Bytes>> {
+        let n = self.dir.evaluators.len();
+        let wanted = self.opts.oblivious || self.dir.tokens_required;
+        if !wanted || self.dir.token_keys.len() != n {
+            return vec![None; n];
+        }
+        let epoch = now() / DAY;
+        s.tokens.iter_mut().for_each(|v| v.retain(|t| t.epoch == epoch));
+        let empty: Vec<usize> = (0..n).filter(|i| s.tokens[*i].is_empty()).collect();
+        let fetch = empty.into_iter().map(|i| async move {
+            let pending = Pending::new(&self.network_id, i as u64 + 1, epoch, 32);
+            let req = Request::Tokens { blinded: pending.blinded() };
+            let key = hex32(&self.dir.token_keys[i]).map_err(internal)?;
+            match self.issuance.call(&self.dir.evaluators[i], &req, READ).await? {
+                Response::Tokens { evaluated } => Ok((i, pending.finish(key, &evaluated)?)),
+                _ => unexpected(),
+            }
+        });
+        for r in futures_util::future::join_all(fetch).await {
+            match r {
+                Ok((i, t)) => s.tokens[i] = t,
+                Err(e) => debug!("no tokens: {e}"),
+            }
+        }
+        s.dirty = true;
+        s.tokens.iter_mut().map(|v| v.pop().map(|t| Bytes(t.to_cbor()))).collect()
+    }
+
+    fn save_cache(&self, s: &mut Session) {
+        let Some(c) = self.opts.cache.as_ref().filter(|_| s.dirty) else { return };
+        let material = s.material.iter().map(|((g, n), m)| CachedMaterial {
+            generation: *g,
+            name: n.clone(),
+            index: m.index,
+            read_key: m.read_key,
+        });
+        let contents = CacheContents { material: material.collect(), tokens: s.tokens.clone() };
+        match c.store(&contents) {
+            Ok(()) => s.dirty = false,
+            Err(e) => warn!("cannot write the local cache: {e:#}"),
+        }
+    }
+
     /// Queries all evaluators in parallel and keeps the first `t` valid
     /// answers; invalid or missing ones are simply not counted.
-    async fn evaluate(&self, set: &EvaluatorSet, name: &Name) -> Result<Transcript> {
+    async fn evaluate(&self, s: &mut Session, set: &EvaluatorSet, name: &Name) -> Result<Transcript> {
+        let tokens = self.take_tokens(s).await;
         let blinding = Blinding::new(prf_input(&self.network_id, set.generation, name));
         let mut pending: FuturesUnordered<_> = self
             .dir
             .evaluators
             .iter()
-            .map(|peer| async {
+            .zip(tokens)
+            .map(|(peer, token)| async {
                 let req = Request::Eval {
                     suite_id: SUITE_ID,
                     generation: set.generation,
                     point: blinding.blinded,
-                    token: None,
+                    token,
                 };
                 match self.call(&self.evaluation, peer, req, READ).await? {
                     Response::Evaluated { partial } => {
@@ -332,11 +471,12 @@ impl Client {
         if let Some(m) = s.material.get(&key) {
             return Ok(m.clone());
         }
-        let m = self.evaluate(set, name).await?.material(&self.network_id)?;
+        let m = self.evaluate(s, set, name).await?.material(&self.network_id)?;
         if s.material.len() >= 10_000 {
             s.material.clear();
         }
         s.material.insert(key, m.clone());
+        s.dirty = true;
         Ok(m)
     }
 
@@ -346,8 +486,12 @@ impl Client {
     async fn read(&self, s: &mut Session, index: &Hash) -> Result<(Option<Envelope>, Checkpoint)> {
         let mut last_err = Error::Unavailable("no readers configured".into());
         // Replicas trail the validators by up to a second; let them catch up.
+        let start = Instant::now();
         for attempt in 0..6 {
             if attempt > 0 {
+                if start.elapsed() > READ {
+                    break;
+                }
                 tokio::time::sleep(Duration::from_millis(400)).await;
             }
             let min_height = self.refresh(s).await?.height();
@@ -507,6 +651,29 @@ impl Client {
 
     /// The verified record of one exact name, or `None` for NXDOMAIN.
     async fn lookup(&self, s: &mut Session, name: &Name) -> Result<(Option<Record>, Checkpoint)> {
+        if let Some((a, _)) = &s.trust.equivocation {
+            return Err(Error::Equivocation(a.height()));
+        }
+        let fresh = Self::manifest(s).params.freshness;
+        if let Some((r, cp)) = s.answers.get(name).filter(|_| !self.opts.fresh) {
+            if now().saturating_sub(cp.body.commit_time) <= fresh {
+                if let Some(r) = r {
+                    Self::verify_authorization(s, r, name, now())?;
+                }
+                return Ok((r.clone(), cp.clone()));
+            }
+        }
+        let found = self.lookup_network(s, name).await;
+        self.save_cache(s);
+        let found = found?;
+        if s.answers.len() >= 10_000 {
+            s.answers.clear();
+        }
+        s.answers.insert(name.clone(), found.clone());
+        Ok(found)
+    }
+
+    async fn lookup_network(&self, s: &mut Session, name: &Name) -> Result<(Option<Record>, Checkpoint)> {
         self.refresh(s).await?;
         let m = Self::manifest(s).clone();
         let current = self.derive(s, &m.evaluators, name).await?;
@@ -575,6 +742,12 @@ impl Client {
     /// Submits to validators in turn until one returns a verified receipt.
     async fn submit(&self, s: &mut Session, req: Request) -> Result<(Receipt, Peer)> {
         let mut last_err = Error::Unavailable("no validators configured".into());
+        // Whatever this changes, cached answers may predate it.
+        s.answers.clear();
+        if !self.opts.max_delay.is_zero() {
+            let wait = self.opts.max_delay.mul_f64(OsRng.next_u32() as f64 / u32::MAX as f64);
+            tokio::time::sleep(wait).await;
+        }
         for peer in shuffled(self.dir.validators.clone()) {
             match self.call(&self.submission, &peer, req.clone(), SUBMIT).await {
                 Ok(Response::Finalized { receipt }) => {
@@ -618,7 +791,7 @@ impl Client {
     async fn try_publish(&self, s: &mut Session, cred: &ZoneCredential, change: Change) -> Result<Receipt> {
         self.refresh(s).await?;
         let m = Self::manifest(s).clone();
-        let transcript = self.evaluate(&m.evaluators, &change.name).await?;
+        let transcript = self.evaluate(s, &m.evaluators, &change.name).await?;
         let index = transcript.material(&self.network_id)?.index;
         let (current, cp) = self.read(s, &index).await?;
         self.sync_revocations(s, &cp.body).await?;
@@ -670,6 +843,32 @@ impl Client {
         let mut s = self.session.lock().await;
         manifest.verify_successor(Self::manifest(&s))?;
         Ok(self.submit(&mut s, Request::Governance { manifest }).await?.0)
+    }
+
+    /// One round of cover traffic: an evaluation, a read and, if `submission`,
+    /// a dummy publication, each shaped like a real one and equally useless
+    /// to whoever watches. Meaningful only through a relay.
+    pub async fn cover(&self, submission: bool) -> Result<()> {
+        if self.route.is_none() {
+            return Err(Error::Unavailable("cover traffic needs the oblivious route".into()));
+        }
+        let mut s = self.session.lock().await;
+        self.refresh(&mut s).await?;
+        let m = Self::manifest(&s).clone();
+        let label = hex::encode(&random32()[..16]);
+        // A random name: evaluators and replicas cannot tell it from others.
+        let name = Name::parse(&format!("{label}.invalid"))?;
+        let material = self.evaluate(&mut s, &m.evaluators, &name).await?.material(&self.network_id)?;
+        let _ = self.read(&mut s, &material.index).await?;
+        self.save_cache(&mut s);
+        if submission {
+            let class = m.params.size_classes[0] as usize;
+            let padding = Bytes(vec![0; class + 600 + self.proof_system(&m)?.typical_size()]);
+            let target = shuffled(self.dir.validators.clone());
+            let peer = target.first().ok_or(Error::Unavailable("no validators configured".into()))?;
+            self.call(&self.submission, peer, Request::Cover { padding }, SUBMIT).await?;
+        }
+        Ok(())
     }
 
     /// Queries every known node for its height, for operators.

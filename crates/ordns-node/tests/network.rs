@@ -15,10 +15,13 @@ use ordns_node::zone::*;
 use std::net::{SocketAddr, UdpSocket};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::LazyLock;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-static PORT: AtomicU16 = AtomicU16::new(21_000);
+/// Distinct ranges, below the ephemeral ports, for test runs side by side.
+static PORT: LazyLock<AtomicU16> =
+    LazyLock::new(|| AtomicU16::new(12_000 + (std::process::id() % 20) as u16 * 1000));
 
 struct Lab {
     tmp: tempfile::TempDir,
@@ -58,7 +61,7 @@ impl Lab {
         self.tmp.path().join(f)
     }
     async fn start(&mut self, name: &str) {
-        let cfg: NodeConfig = read_json(&self.path(&format!("nodes/{name}.json"))).unwrap();
+        let cfg = NodeConfig::load(&self.path(&format!("nodes/{name}.json"))).unwrap();
         let mut tries = 0;
         let r = loop {
             // The previous instance may still be releasing port or database.
@@ -80,7 +83,7 @@ impl Lab {
         r.node.as_ref().unwrap().state().height()
     }
     fn client_with(&self, dir: Directory, opts: Options) -> Client {
-        Client::new(dir, Options { insecure_lab_proofs: true, ..opts }).unwrap()
+        Client::new(dir, Options { insecure_lab_proofs: true, fresh: true, ..opts }).unwrap()
     }
     fn client(&self) -> Client {
         self.client_with(self.dir.clone(), Options::default())
@@ -335,7 +338,7 @@ async fn replicas_recover_from_disk_and_from_snapshot() {
     // Verified snapshot into an empty node.
     let v = &lab.dir.validators[0];
     let fresh = ordns_node::node::Node::open(&lab.path("fresh.db"), &lab.dir, None, true).unwrap();
-    fresh.bootstrap(v).await.unwrap();
+    fresh.bootstrap(std::slice::from_ref(v)).await.unwrap();
     let s = fresh.state();
     assert_eq!(s.records.len(), 3);
     // It then follows ordinary deltas, and survives a reopen.
@@ -348,12 +351,18 @@ async fn replicas_recover_from_disk_and_from_snapshot() {
     let again = ordns_node::node::Node::open(&lab.path("fresh.db"), &lab.dir, None, true).unwrap();
     assert_eq!(again.state().height(), h);
 
+    // One liar among several sources neither blocks nor corrupts.
+    let evil = Liar::spawn(v.clone(), Lie::DropObject).await;
+    let mixed = ordns_node::node::Node::open(&lab.path("mixed.db"), &lab.dir, None, true).unwrap();
+    mixed.bootstrap(&[evil, v.clone(), lab.dir.replicas[1].clone()]).await.unwrap();
+    assert_eq!(mixed.state().records.len(), 3);
+
     // Adulterated snapshots are refused.
     for mode in [Lie::DropObject, Lie::DropPartitionEntry, Lie::EditSpent] {
         let evil = Liar::spawn(v.clone(), mode).await;
         let victim =
             ordns_node::node::Node::open(&lab.path(&format!("{mode:?}.db")), &lab.dir, None, true).unwrap();
-        assert!(victim.bootstrap(&evil).await.is_err(), "{mode:?}");
+        assert!(victim.bootstrap(&[evil]).await.is_err(), "{mode:?}");
         assert_eq!(victim.state().height(), 0);
     }
 }
@@ -522,7 +531,7 @@ async fn governance_and_key_generation_rotation() {
     // A newcomer follows the governance chain from genesis on its own.
     found(lab.client().resolve(&name, RrType::A).await.unwrap());
     let fresh = ordns_node::node::Node::open(&lab.path("g.db"), &lab.dir, None, true).unwrap();
-    fresh.bootstrap(&lab.dir.validators[0]).await.unwrap();
+    fresh.bootstrap(&lab.dir.validators).await.unwrap();
     assert_eq!(fresh.state().records.len(), 3);
 }
 
@@ -652,4 +661,312 @@ async fn stub_speaks_dns_and_never_downgrades() {
     legacy.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
     let len = tokio::task::block_in_place(|| legacy.recv_from(&mut b)).unwrap().0;
     assert_eq!(&b[..len], &q[..]);
+}
+
+/// A network founded the way independent operators would: nobody ever sees
+/// another's secrets. Then everything that can rotate, rotates.
+#[tokio::test(flavor = "multi_thread")]
+async fn founding_and_rotating_an_independent_network() {
+    use ordns_node::ceremony::{self, Seat};
+    use ordns_node::setup::*;
+    let tmp = tempfile::tempdir().unwrap();
+    let base = PORT.fetch_add(80, Ordering::Relaxed);
+    let port = std::cell::Cell::new(base);
+    let addr = || -> SocketAddr {
+        port.set(port.get() + 1);
+        ([127, 0, 0, 1], port.get()).into()
+    };
+    let path = |f: &str| tmp.path().join(f);
+    let dirfile = path("directory.json");
+    let create = |role: &str, i: usize, gw: Option<Peer>| {
+        let (a, file) = (addr(), path(&format!("{role}-{i}.json")));
+        let n = create_node(role, &file, a, a, &dirfile, gw).unwrap();
+        NodeConfig::update(&file, |c| {
+            c.insecure_lab_proofs = true;
+            if let Role::Evaluator { tokens_required, .. } = &mut c.role {
+                *tokens_required = true;
+            }
+            Ok(true)
+        })
+        .unwrap();
+        n
+    };
+    let mut nodes: Vec<PublicNode> = (0..4).map(|i| create("evaluator", i, None)).collect();
+    nodes.extend((0..4).map(|i| create("validator", i, None)));
+    nodes.push(create("replica", 0, None));
+    let gateway = create("gateway", 0, None);
+    nodes.push(create("relay", 0, Some(gateway.peer.clone())));
+    nodes.push(gateway);
+
+    // Key ceremony over the network.
+    let seats: Vec<Seat> = (0..4).map(|_| Seat::generate(addr()).unwrap()).collect();
+    let mut plan = ceremony::Plan {
+        network_id: "indep".into(),
+        generation: 1,
+        sharing_epoch: 0,
+        threshold: 3,
+        participants: seats.iter().map(|s| s.participant(s.listen).unwrap()).collect(),
+        base: None,
+    };
+    let run = |plan: ceremony::Plan, prev: Vec<Option<ordns_core::tvoprf::KeyShare>>| {
+        let seats = seats.clone();
+        async move {
+            let runs = seats
+                .iter()
+                .zip(&prev)
+                .map(|(s, p)| ceremony::run(&plan, s, p.as_ref(), Duration::from_secs(30)));
+            futures_util::future::try_join_all(runs).await.unwrap()
+        }
+    };
+    let out = run(plan.clone(), vec![None; 4]).await;
+    out.iter()
+        .enumerate()
+        .for_each(|(i, o)| install_share(&path(&format!("evaluator-{i}.json")), o).unwrap());
+
+    let gov: Vec<SigningKey> = (1..=3).map(|b| SigningKey::from_bytes(&[b; 32])).collect();
+    let ar = SigningKey::from_bytes(&[9; 32]);
+    let dir = found(Founding {
+        network_id: "indep".into(),
+        evaluators: out[0].set.clone(),
+        nodes: nodes.clone(),
+        issuers: vec![(ar.verifying_key().to_bytes(), n("example"))],
+        governance_keys: gov.iter().map(|k| k.verifying_key().to_bytes()).collect(),
+        governance_threshold: 2,
+        migrated_scopes: vec![n("example")],
+        tokens_required: true,
+        lab_proofs: true,
+        params: Params { checkpoint_interval: 1, ..Params::default() },
+    })
+    .unwrap();
+    write_json(&dirfile, &dir, false).unwrap();
+    let start = |f: String| {
+        let p = path(&f);
+        async move { devnet::start(&NodeConfig::load(&p).unwrap()).await.unwrap() }
+    };
+    let mut running = std::collections::HashMap::new();
+    for f in [
+        "evaluator-0",
+        "evaluator-1",
+        "evaluator-2",
+        "evaluator-3",
+        "validator-0",
+        "validator-1",
+        "validator-2",
+        "validator-3",
+        "replica-0",
+        "gateway-0",
+        "relay-0",
+    ] {
+        running.insert(f, start(format!("{f}.json")).await);
+    }
+    let client = |o: Options| {
+        Client::new(dir.clone(), Options { insecure_lab_proofs: true, fresh: true, ..o }).unwrap()
+    };
+    let c = client(Options::default());
+    let ready = || async { c.status().await.is_ok() };
+    let wait = |what: &'static str| move |ok: bool| assert!(ok, "timed out: {what}");
+    macro_rules! eventually {
+        ($what:literal, $f:expr) => {{
+            let mut ok = false;
+            for _ in 0..150 {
+                if $f.await {
+                    ok = true;
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+            wait($what)(ok)
+        }};
+    }
+    eventually!("first checkpoint", ready());
+
+    // Publish through relay, batching gateway and blind tokens.
+    let mut registrar =
+        Registrar { network_id: "indep".into(), signing_key: hex::encode(ar.to_bytes()), issued: vec![] };
+    let mut z = Zone::create(&path("z.json"), &n("empresa.example")).unwrap();
+    z.install(registrar.issue(&z.request().unwrap(), 30 * DAY, 20).unwrap()).unwrap();
+    let private =
+        client(Options { oblivious: true, max_delay: Duration::from_millis(300), ..Options::default() });
+    let name = n("empresa.example");
+    z.publish(&private, &name, a(1), DAY).await.unwrap();
+    found_a(&private, &name, 1).await;
+    private.cover(true).await.unwrap();
+    // Without a token the evaluators refuse.
+    let mut tokenless = dir.clone();
+    tokenless.token_keys.clear();
+    let t = Client::new(tokenless, Options { insecure_lab_proofs: true, ..Options::default() }).unwrap();
+    assert!(matches!(t.resolve(&name, RrType::A).await, Err(Error::Unavailable(_))));
+
+    // Proactive resharing: same key, same index, old shares erased.
+    let shares_of = |i: usize| {
+        let c = NodeConfig::load(&path(&format!("evaluator-{i}.json"))).unwrap();
+        let Role::Evaluator { shares, .. } = c.role else { unreachable!() };
+        shares
+    };
+    (plan.sharing_epoch, plan.base) = (1, Some(hex::encode(out[0].set.to_cbor())));
+    let prev = (0..4).map(|i| Some(shares_of(i)[0].share().unwrap())).collect();
+    let fresh = run(plan, prev).await;
+    fresh
+        .iter()
+        .enumerate()
+        .for_each(|(i, o)| install_share(&path(&format!("evaluator-{i}.json")), o).unwrap());
+    // Holding both, evaluators keep serving under the old configuration.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_eq!(shares_of(0).len(), 2);
+    found_a(&client(Options::default()), &name, 1).await;
+
+    let (_, m) = c.status().await.unwrap();
+    let mut next = m.clone();
+    (next.sequence, next.previous_manifest, next.evaluators) = (1, m.digest(), fresh[0].set.clone());
+    assert!(describe(&m, &next).iter().any(|l| l.contains("evaluators")));
+    // Two of three governance keys must agree.
+    let mut p = Proposal::new(&next);
+    p.sign(&m, &gov[2]).unwrap();
+    assert!(c.govern(p.signed().unwrap()).await.is_err());
+    p.sign(&m, &gov[0]).unwrap();
+    assert!(p.sign(&m, &ar).is_err());
+    c.govern(p.signed().unwrap()).await.unwrap();
+    eventually!("old shares to be erased", async {
+        (0..4).all(|i| shares_of(i).iter().all(|s| s.sharing_epoch == 1))
+    });
+    found_a(&client(Options::default()), &name, 1).await;
+
+    // Hand validator 3's place to a newcomer that nobody's directory lists.
+    let joiner = create("validator", 4, None);
+    running.insert("validator-4", start("validator-4.json".into()).await);
+    let node = running["validator-4"].node.clone().unwrap();
+    eventually!("the newcomer to sync", async { node.state().height() > 1 });
+    let known = running["replica-0"].node.clone().unwrap();
+    eventually!("the newcomer to be discovered", async { known.peers().contains(&joiner.peer) });
+    // Holding the node would keep its database open across the restart.
+    drop(node);
+    let (_, m) = c.status().await.unwrap();
+    let mut next = m.clone();
+    (next.sequence, next.previous_manifest) = (2, m.digest());
+    next.validators[3] = hex32(joiner.key.as_ref().unwrap()).unwrap();
+    // Operators first learn the new address.
+    let mut newdir = dir.clone();
+    newdir.validators[3] = joiner.peer.clone();
+    write_json(&dirfile, &newdir, false).unwrap();
+    let mut p = Proposal::new(&next);
+    gov[..2].iter().for_each(|k| p.sign(&m, k).unwrap());
+    c.govern(p.signed().unwrap()).await.unwrap();
+    for (name, file) in [
+        ("validator-0", "validator-0.json"),
+        ("validator-1", "validator-1.json"),
+        ("validator-2", "validator-2.json"),
+        ("validator-4", "validator-4.json"),
+    ] {
+        running.remove(name).unwrap().stop().await;
+        let mut r = None;
+        for i in 0..50 {
+            match devnet::start(&NodeConfig::load(&path(file)).unwrap()).await {
+                Ok(x) => {
+                    r = Some(x);
+                    break;
+                }
+                Err(e) if i == 49 => panic!("restarting {name}: {e:#}"),
+                Err(_) => tokio::time::sleep(Duration::from_millis(100)).await,
+            }
+        }
+        running.insert(name, r.expect("started"));
+    }
+    // The new committee decides without the old member and one more: its
+    // quorum is 3 of 4, so the newcomer's vote is indispensable.
+    running.remove("validator-3").unwrap().stop().await;
+    running.remove("validator-0").unwrap().stop().await;
+    let c = Client::new(newdir, Options { insecure_lab_proofs: true, fresh: true, ..Options::default() })
+        .unwrap();
+    eventually!("progress under the new committee", async {
+        c.status().await.is_ok_and(|(cp, m)| m.sequence == 2 && cp.body.configuration_id == m.digest())
+    });
+    z.publish(&c, &name, a(2), DAY).await.unwrap();
+    found_a(&c, &name, 2).await;
+}
+
+async fn found_a(c: &Client, name: &Name, last: u8) {
+    assert_eq!(found(c.resolve(name, RrType::A).await.unwrap()), [RData::A([192, 0, 2, last])]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn encrypted_cache_and_warm_answers() {
+    let mut lab = Lab::new().await;
+    let mut z = lab.zone("empresa.example");
+    let name = n("empresa.example");
+    z.publish(&lab.client(), &name, a(1), DAY).await.unwrap();
+    let cache = Cache { file: lab.path("c.cache"), key: lab.path("c.key") };
+    let open = |fresh| {
+        let opts = Options {
+            insecure_lab_proofs: true,
+            oblivious: true,
+            fresh,
+            cache: Some(cache.clone()),
+            ..Options::default()
+        };
+        Client::new(lab.dir.clone(), opts).unwrap()
+    };
+    let c = open(false);
+    found_a(&c, &name, 1).await;
+    let raw = std::fs::read(&cache.file).unwrap();
+    assert!(!raw.windows(7).any(|w| w == b"empresa"), "names must not appear in the clear");
+
+    // Warm: no network at all, within the freshness window.
+    let everyone: Vec<String> = lab.nodes.iter().map(|x| x.0.clone()).collect();
+    let evaluators: Vec<_> = everyone.iter().filter(|x| x.starts_with("eval")).cloned().collect();
+    let next = open(true);
+    for e in &evaluators {
+        lab.stop(e).await;
+    }
+    // A new process has the material on disk, so evaluators are not needed.
+    found_a(&next, &name, 1).await;
+    for e in everyone.iter().filter(|x| !x.starts_with("eval")) {
+        lab.stop(e).await;
+    }
+    found_a(&c, &name, 1).await;
+    // With the whole network down, giving up must not take forever.
+    let t = std::time::Instant::now();
+    assert!(next.resolve(&name, RrType::A).await.is_err());
+    assert!(t.elapsed() < Duration::from_secs(20), "{:?}", t.elapsed());
+
+    // A damaged or foreign cache is discarded, not trusted.
+    std::fs::write(&cache.file, b"garbage").unwrap();
+    let opts = Options { insecure_lab_proofs: true, cache: Some(cache.clone()), ..Options::default() };
+    assert!(Client::new(lab.dir.clone(), opts).is_ok());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn renewal_and_recovery_of_a_credential() {
+    let lab = Lab::new().await;
+    let c = lab.client();
+    let (name, apex) = (n("api.empresa.example"), n("empresa.example"));
+    let rec = RecoveryFile::generate(&apex);
+    let mut z = Zone::create_recoverable(&lab.path("a.json"), &apex, Some(&rec)).unwrap();
+    let mut r: Registrar = read_json(&lab.path("registrar.json")).unwrap();
+    z.install(r.issue(&z.request().unwrap(), 30 * DAY, 2).unwrap()).unwrap();
+    z.publish(&c, &name, a(1), DAY).await.unwrap();
+    // Renewal overlaps the live grant but does not reset the day's budget.
+    z.install(r.issue(&z.request().unwrap(), 60 * DAY, 2).unwrap()).unwrap();
+    z.publish(&c, &name, a(2), DAY).await.unwrap();
+    z.file.quota_next = 0;
+    let e = z.publish(&c, &name, a(3), DAY).await.unwrap_err();
+    assert_eq!(e.downcast::<Error>().unwrap(), Error::QuotaExhausted);
+
+    // The zone file is stolen. A thief without the recovery key gets nowhere.
+    let thief = Zone::create(&lab.path("t.json"), &apex).unwrap();
+    assert!(r.issue(&thief.request().unwrap(), DAY, 1).is_err());
+    assert!(r.verify_recovery(&RecoveryFile::generate(&apex).request(&thief).unwrap()).is_err());
+    let mut new = Zone::create_recoverable(&lab.path("b.json"), &apex, Some(&rec)).unwrap();
+    let req = rec.request(&new).unwrap();
+    let old = r.verify_recovery(&req).unwrap();
+    assert_eq!(old.len(), 2);
+    let key = r.key().unwrap();
+    for i in old {
+        let (g, sig) = r.issued[i].file.parse().unwrap();
+        c.revoke(&key, key.verifying_key().to_bytes(), &g, sig).await.unwrap();
+        r.issued[i].revoked = true;
+    }
+    new.install(r.issue(&req, 30 * DAY, 10).unwrap()).unwrap();
+    assert_eq!(c.resolve(&name, RrType::A).await.unwrap_err(), Error::Revoked);
+    new.publish(&c, &name, a(4), DAY).await.unwrap();
+    found_a(&c, &name, 4).await;
 }

@@ -97,7 +97,18 @@ pub fn serve(listen: SocketAddr, id: &Identity, service: Arc<dyn Service>) -> Re
                 let _permit = permit;
                 let Ok(conn) = inc.await else { return };
                 while let Ok((send, recv)) = conn.accept_bi().await {
-                    tokio::spawn(serve_stream(conn.remote_address(), send, recv, service.clone()));
+                    let work = serve_stream(conn.remote_address(), send, recv, service.clone());
+                    let conn = conn.clone();
+                    tokio::spawn(async move {
+                        // Only our own shutdown cancels work in progress. It
+                        // must, as streams keep the socket open.
+                        let shutdown = async {
+                            if conn.closed().await != quinn::ConnectionError::LocallyClosed {
+                                std::future::pending::<()>().await;
+                            }
+                        };
+                        tokio::select! { _ = work => {}, _ = shutdown => {} }
+                    });
                 }
             });
         }
@@ -236,5 +247,40 @@ impl Caller {
             .unwrap_or_else(|_| Err(anyhow!("timed out")))
             .map_err(|e| Error::Unavailable(format!("{}: {e:#}", p.addr)))?;
         Response::from_cbor(&out)?.ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Stuck;
+    #[async_trait::async_trait]
+    impl Service for Stuck {
+        async fn handle(&self, _: SocketAddr, _: Request) -> ordns_core::Result<Response> {
+            std::future::pending().await
+        }
+    }
+
+    /// Stopping a node must free its address even if a request is pending.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn closing_releases_the_port() {
+        let id = Identity::generate().unwrap();
+        let ep = serve(([127, 0, 0, 1], 0).into(), &id, Arc::new(Stuck)).unwrap();
+        let addr = ep.local_addr().unwrap();
+        let peer = Peer { addr, cert_sha256: id.fingerprint().unwrap() };
+        let caller = Caller::new().unwrap();
+        let call = caller.call(&peer, &Request::Revocations {}, Duration::from_millis(500));
+        assert!(call.await.is_err());
+        ep.close(0u32.into(), b"");
+        ep.wait_idle().await;
+        drop(ep);
+        for _ in 0..20 {
+            if std::net::UdpSocket::bind(addr).is_ok() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!("address still in use");
     }
 }

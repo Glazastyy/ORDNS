@@ -1,14 +1,17 @@
 //! Replica and validator: local state, request handling, synchronization and
 //! the consensus driver.
 
+use crate::client::shuffled;
 use crate::config::Directory;
 use crate::consensus::{Action, App, Block, Core, Msg, Step, Wal};
 use crate::msg::*;
 use crate::net::{Caller, Peer, Service};
+use crate::roles::{source, RateLimiter};
 use crate::state::{restore, State, Verifier};
 use crate::store::Store;
 use anyhow::{bail, Context};
 use ed25519_dalek::SigningKey;
+use futures_util::stream::{StreamExt, TryStreamExt};
 use ordns_core::cbor::{Bytes, Cbor};
 use ordns_core::hash::Hash;
 use ordns_core::log::Log;
@@ -18,8 +21,8 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::{Arc, Mutex, RwLock};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tokio::sync::{mpsc, watch, Semaphore};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tokio::sync::{mpsc, watch, Notify, Semaphore};
 use tokio::task::block_in_place;
 use tracing::{debug, info, warn};
 
@@ -27,6 +30,11 @@ use tracing::{debug, info, warn};
 const HISTORY: usize = 64;
 const MEMPOOL_TXS: usize = 256;
 const CALL: Duration = Duration::from_secs(10);
+/// Nodes each height is pushed to.
+const FANOUT: usize = 4;
+const MAX_PEERS: usize = 256;
+/// Larger deltas are announced without content.
+const PUSH_LIMIT: usize = 1 << 20;
 /// Replicas farther behind than this start from a snapshot instead.
 const SNAPSHOT_GAP: u64 = 256;
 
@@ -54,7 +62,33 @@ pub struct Node {
     caller: Caller,
     /// Limits concurrent linear-cost requests (PIR and snapshots).
     heavy: Semaphore,
+    table: Mutex<PeerTable>,
+    /// Woken when a peer announces something we cannot apply directly.
+    behind: Notify,
+    announcements: RateLimiter,
+    /// Peers being dialled back before admission to the table.
+    introductions: Arc<Semaphore>,
     pub validator: Option<Validator>,
+}
+
+/// Known nodes. Membership carries no trust, only a dialling target.
+#[derive(Default)]
+struct PeerTable {
+    /// From the directory: never forgotten.
+    seeds: Vec<Peer>,
+    /// Learned from others, with consecutive failures.
+    learned: HashMap<Peer, u32>,
+    /// Sources that sent invalid data, and until when they are ignored.
+    banned: HashMap<SocketAddr, Instant>,
+}
+
+impl PeerTable {
+    fn all(&self) -> Vec<Peer> {
+        self.seeds.iter().chain(self.learned.keys()).cloned().collect()
+    }
+    fn knows(&self, p: &Peer) -> bool {
+        self.seeds.contains(p) || self.learned.contains_key(p)
+    }
 }
 
 pub struct Validator {
@@ -107,6 +141,10 @@ impl Node {
             mempool: Mutex::default(),
             caller: Caller::new()?,
             heavy: Semaphore::new(2),
+            table: Mutex::default(),
+            behind: Notify::new(),
+            announcements: RateLimiter::new(10.0),
+            introductions: Arc::new(Semaphore::new(4)),
             validator,
         }))
     }
@@ -332,24 +370,134 @@ impl Node {
 
     // ---- Synchronization ------------------------------------------------
 
-    /// Follows the chain by polling `peers`, forever. Peers are untrusted.
-    pub async fn sync_loop(self: Arc<Self>, peers: Vec<Peer>) {
-        if peers.is_empty() {
-            return;
+    /// Every node this one knows, in random order.
+    pub fn peers(&self) -> Vec<Peer> {
+        shuffled(self.table.lock().unwrap().all())
+    }
+
+    fn outcome(&self, p: &Peer, ok: bool) {
+        let mut t = self.table.lock().unwrap();
+        if let Some(n) = t.learned.get_mut(p) {
+            *n = if ok { 0 } else { *n + 1 };
+            if *n > 5 {
+                t.learned.remove(p);
+            }
         }
-        let mut turn = 0usize;
+    }
+
+    /// Follows the chain, forever. Announcements bring news quickly; polling
+    /// recovers whatever they missed.
+    pub async fn sync_loop(self: Arc<Self>, seeds: Vec<Peer>) {
+        self.table.lock().unwrap().seeds = seeds;
         loop {
-            let peer = &peers[turn % peers.len()];
-            turn += 1;
             let before = self.state().height();
-            match self.sync_from(peer).await {
-                // Keep going while catching up.
-                Ok(()) if self.state().height() > before + 1 => continue,
-                Ok(()) => {}
-                Err(e) => debug!(peer = %peer.addr, "sync: {e:#}"),
+            for peer in self.peers().iter().take(3) {
+                let r = self.sync_from(peer).await;
+                self.outcome(peer, r.is_ok());
+                match r {
+                    Ok(()) => break,
+                    Err(e) => debug!(peer = %peer.addr, "sync: {e:#}"),
+                }
+            }
+            if self.state().height() > before + 1 {
+                continue;
             }
             let pause = self.state().manifest.params.checkpoint_interval.min(4) * 250;
-            tokio::time::sleep(Duration::from_millis(pause)).await;
+            let _ = tokio::time::timeout(Duration::from_millis(pause), self.behind.notified()).await;
+        }
+    }
+
+    /// Spreads new heights and discovers peers, forever. `me` is how others
+    /// can reach this node, if they can.
+    pub async fn gossip_loop(self: Arc<Self>, me: Option<Peer>) {
+        let mut height = self.height.subscribe();
+        height.mark_unchanged();
+        let mut discover = tokio::time::interval(Duration::from_secs(5));
+        discover.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let slots = Arc::new(Semaphore::new(32));
+        let not_me = |p: &Peer| me.as_ref().is_none_or(|m| m.cert_sha256 != p.cert_sha256);
+        loop {
+            tokio::select! {
+                _ = height.changed() => {
+                    height.borrow_and_update();
+                    let tip = self.state().tip;
+                    let delta = self.store.delta(tip.height()).ok().flatten();
+                    let delta = delta.filter(|d| d.to_cbor().len() <= PUSH_LIMIT);
+                    let req = Request::Announce { checkpoint: tip, delta };
+                    for peer in self.peers().into_iter().filter(not_me).take(FANOUT) {
+                        let Ok(permit) = slots.clone().try_acquire_owned() else { break };
+                        let (node, req) = (self.clone(), req.clone());
+                        tokio::spawn(async move {
+                            let _permit = permit;
+                            if let Err(e) = node.caller.call(&peer, &req, CALL).await {
+                                debug!(peer = %peer.addr, "announce: {e}");
+                            }
+                        });
+                    }
+                }
+                _ = discover.tick() => {
+                    let Some(peer) = self.peers().into_iter().find(not_me) else { continue };
+                    let req = Request::Peers { me: me.as_ref().map(PeerInfo::from) };
+                    let r = self.caller.call(&peer, &req, Duration::from_secs(3)).await;
+                    self.outcome(&peer, r.is_ok());
+                    if let Ok(Response::Peers { peers }) = r {
+                        for p in peers.iter().take(32).filter_map(PeerInfo::peer).filter(not_me) {
+                            self.introduce(p);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Admits a node to the table after reaching it at the claimed address,
+    /// with the claimed certificate, on the same network.
+    fn introduce(self: &Arc<Self>, p: Peer) {
+        {
+            let t = self.table.lock().unwrap();
+            if t.knows(&p) || t.learned.len() >= MAX_PEERS {
+                return;
+            }
+        }
+        let Ok(permit) = self.introductions.clone().try_acquire_owned() else { return };
+        let node = self.clone();
+        tokio::spawn(async move {
+            let _permit = permit;
+            let network_id = node.state().manifest.network_id.clone();
+            let req = Request::Root { network_id, height: None };
+            if node.caller.call(&p, &req, Duration::from_secs(3)).await.is_ok() {
+                debug!(peer = %p.addr, "peer discovered");
+                node.table.lock().unwrap().learned.insert(p, 0);
+            }
+        });
+    }
+
+    /// Admission control for pushed heights.
+    fn announced(&self, from: SocketAddr, cp: Checkpoint, delta: Option<Delta>) -> Result<Response> {
+        let from = source(from);
+        if self.table.lock().unwrap().banned.get(&from).is_some_and(|t| *t > Instant::now()) {
+            return Err(Error::Unavailable("ignored after sending invalid data".into()));
+        }
+        if !self.announcements.allow(from, 1.0) {
+            return Err(Error::Unavailable("too many announcements".into()));
+        }
+        let height = self.state().height();
+        if cp.height() <= height {
+            return Ok(Response::Done {});
+        }
+        let (Some(d), true) = (delta, cp.height() == height + 1) else {
+            // Unverified, so it only triggers a look around.
+            self.behind.notify_one();
+            return Ok(Response::Done {});
+        };
+        match self.commit(&cp, &d) {
+            Err(e @ (Error::InvalidProof(_) | Error::Malformed(_))) if self.state().height() == height => {
+                let mut t = self.table.lock().unwrap();
+                t.banned.retain(|_, t| *t > Instant::now());
+                t.banned.insert(from, Instant::now() + Duration::from_secs(60));
+                Err(e)
+            }
+            _ => Ok(Response::Done {}),
         }
     }
 
@@ -363,14 +511,14 @@ impl Node {
             return Ok(());
         }
         if checkpoint.height() - s.height() > SNAPSHOT_GAP && self.validator.is_none() {
-            return self.bootstrap(peer).await.context("snapshot");
+            return self.bootstrap(&self.sources(peer)).await.context("snapshot");
         }
         let req = Request::Delta { from: s.height() + 1, to: checkpoint.height() };
         let Response::Deltas { deltas } = self.caller.call(peer, &req, Duration::from_secs(60)).await? else {
             bail!("unexpected response");
         };
         if deltas.is_empty() {
-            return self.bootstrap(peer).await.context("snapshot");
+            return self.bootstrap(&self.sources(peer)).await.context("snapshot");
         }
         for (c, d) in &deltas {
             if c.height() > self.state().height() {
@@ -384,9 +532,45 @@ impl Node {
         Ok(())
     }
 
-    /// Installs a snapshot after verifying the governance chain, finality,
-    /// every partition digest and every root.
-    pub async fn bootstrap(&self, peer: &Peer) -> anyhow::Result<()> {
+    /// `first`, then every other known peer.
+    fn sources(&self, first: &Peer) -> Vec<Peer> {
+        let rest = self.peers().into_iter().filter(|p| p != first);
+        std::iter::once(first.clone()).chain(rest).collect()
+    }
+
+    /// Installs the newest snapshot that `peers` offer. Each is tried as the
+    /// source of the index; partitions come from all of them in parallel.
+    pub async fn bootstrap(&self, peers: &[Peer]) -> anyhow::Result<()> {
+        let network_id = self.state().manifest.network_id.clone();
+        let heights = peers.iter().take(16).map(|p| {
+            let req = Request::Root { network_id: network_id.clone(), height: None };
+            async move {
+                match self.caller.call(p, &req, Duration::from_secs(3)).await {
+                    Ok(Response::Root { checkpoint, .. }) => Some((checkpoint.height(), p)),
+                    _ => None,
+                }
+            }
+        });
+        let mut candidates: Vec<_> =
+            futures_util::future::join_all(heights).await.into_iter().flatten().collect();
+        // Claims, not facts: a liar at the top merely costs one attempt.
+        candidates.sort_by_key(|(h, _)| std::cmp::Reverse(*h));
+        let mut last = anyhow::anyhow!("no peer offers a snapshot");
+        for (_, p) in &candidates {
+            match self.snapshot_from(p, peers).await {
+                Ok(()) => return Ok(()),
+                Err(e) => {
+                    debug!(peer = %p.addr, "snapshot rejected: {e:#}");
+                    last = e;
+                }
+            }
+        }
+        Err(last)
+    }
+
+    /// Verifies the governance chain, finality, every partition digest and
+    /// every root before installing anything.
+    async fn snapshot_from(&self, peer: &Peer, all: &[Peer]) -> anyhow::Result<()> {
         let long = Duration::from_secs(120);
         let mut chain = self.inner.read().unwrap().manifests.clone();
         loop {
@@ -420,20 +604,34 @@ impl Node {
         if index.partitions.len() != 256 {
             bail!("incomplete snapshot index");
         }
-        let mut objects = vec![];
-        for (p, digest) in index.partitions.iter().enumerate() {
-            if *digest == partition_digest(&vec![]) {
-                continue;
-            }
-            let req = Request::Snapshot { height: cp.height(), prefix: p as u64 };
-            let Response::Partition { objects: part } = self.caller.call(peer, &req, long).await? else {
-                bail!("unexpected response");
-            };
-            if partition_digest(&part) != *digest {
-                bail!("partition {p} does not match its digest");
-            }
-            objects.extend(part);
-        }
+        let empty = partition_digest(&vec![]);
+        let wanted: Vec<(usize, Hash)> =
+            index.partitions.iter().copied().enumerate().filter(|(_, d)| *d != empty).collect();
+        let height = cp.height();
+        let parts: Vec<Vec<_>> = futures_util::stream::iter(wanted)
+            .map(|(p, digest)| {
+                let me = &self.caller;
+                async move {
+                    let req = Request::Snapshot { height, prefix: p as u64 };
+                    // Spread the load; whoever fails is simply replaced. The
+                    // index's source comes last, being sure to have it.
+                    let start = p % all.len().max(1);
+                    let order = all[start..].iter().chain(&all[..start]).filter(|x| *x != peer).take(3);
+                    for source in order.chain([peer]) {
+                        match me.call(source, &req, long).await {
+                            Ok(Response::Partition { objects }) if partition_digest(&objects) == digest => {
+                                return Ok(objects)
+                            }
+                            _ => debug!(peer = %source.addr, p, "partition missing or altered"),
+                        }
+                    }
+                    Err(anyhow::anyhow!("nobody serves partition {p} with its digest"))
+                }
+            })
+            .buffer_unordered(8)
+            .try_collect()
+            .await?;
+        let objects: Vec<_> = parts.into_iter().flatten().collect();
         // Blocks after a governance change run under the new manifest. If the
         // snapshot was cut exactly at the change, the successor's issuer root
         // is adopted by the next delta, so re-executing from there is exact.
@@ -627,7 +825,7 @@ pub struct NodeService(pub Arc<Node>);
 
 #[async_trait::async_trait]
 impl Service for NodeService {
-    async fn handle(&self, _: SocketAddr, req: Request) -> Result<Response> {
+    async fn handle(&self, from: SocketAddr, req: Request) -> Result<Response> {
         let n = &self.0;
         match req {
             Request::Put { envelope } => n.submit(Tx::Put(envelope)).await,
@@ -636,6 +834,15 @@ impl Service for NodeService {
             Request::Gossip { tx } if n.validator.is_some() => {
                 block_in_place(|| n.enqueue(&tx))?;
                 Ok(Response::Done {})
+            }
+            Request::Announce { checkpoint, delta } => {
+                block_in_place(|| n.announced(from, checkpoint, delta))
+            }
+            Request::Peers { me } => {
+                if let Some(p) = me.as_ref().and_then(PeerInfo::peer) {
+                    n.introduce(p);
+                }
+                Ok(Response::Peers { peers: n.peers().iter().take(32).map(PeerInfo::from).collect() })
             }
             // Senders are authenticated by the signatures inside.
             Request::Consensus { message } => match &n.validator {

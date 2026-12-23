@@ -1,5 +1,6 @@
 //! Creation of a complete local network and launching of nodes.
 
+use crate::client::{Client, Options};
 use crate::config::*;
 use crate::net::{serve, Caller, Identity, Peer};
 use crate::node::{Node, NodeService};
@@ -30,6 +31,9 @@ pub struct Plan {
     pub scope: Name,
     /// Use forgeable proofs instead of the zkVM.
     pub lab_proofs: bool,
+    /// Evaluators serve only requests that carry a blind token.
+    pub tokens_required: bool,
+    pub batch_ms: u64,
     pub params: Params,
 }
 
@@ -45,6 +49,8 @@ impl Default for Plan {
             replicas: 2,
             scope: Name::parse("example").expect("valid"),
             lab_proofs: false,
+            tokens_required: false,
+            batch_ms: 1000,
             params: Params::default(),
         }
     }
@@ -115,13 +121,23 @@ pub fn init(dir: &Path, plan: &Plan) -> Result<()> {
         replicas: vec![],
         relays: vec![],
         gateways: vec![],
+        token_keys: vec![],
+        tokens_required: plan.tokens_required,
     };
     let mut nodes = vec![];
     for (i, s) in shares.iter().enumerate() {
         let (a, id, peer) = place()?;
         directory.evaluators.push(peer);
         // Everyone shares one address in a lab, hence the generous budget.
-        let role = Role::Evaluator { shares: vec![ShareFile::new(s)], rate_per_second: 1000 };
+        let (token_key, public) = new_token_key();
+        directory.token_keys.push(public);
+        let role = Role::Evaluator {
+            shares: vec![ShareFile::new(s)],
+            rate_per_second: 1000,
+            token_key: Some(token_key),
+            tokens_required: plan.tokens_required,
+            spent: Some(dir.join(format!("nodes/evaluator-{}.spent", i + 1))),
+        };
         nodes.push((format!("evaluator-{}", i + 1), a, id, role));
     }
     for (i, k) in validators.iter().enumerate() {
@@ -150,7 +166,12 @@ pub fn init(dir: &Path, plan: &Plan) -> Result<()> {
     directory
         .gateways
         .push(GatewayInfo { peer: gateway.clone(), key_config: hex::encode(encoded_key_config(&seed)?) });
-    nodes.push(("gateway-0".into(), a, id, Role::Gateway { key_seed: hex::encode(seed) }));
+    nodes.push((
+        "gateway-0".into(),
+        a,
+        id,
+        Role::Gateway { key_seed: hex::encode(seed), batch_ms: plan.batch_ms },
+    ));
     let (a, id, peer) = place()?;
     directory.relays.push(peer);
     nodes.push(("relay-0".into(), a, id, Role::Relay { gateway }));
@@ -161,7 +182,9 @@ pub fn init(dir: &Path, plan: &Plan) -> Result<()> {
             identity,
             directory: dir.join("directory.json"),
             insecure_lab_proofs: plan.lab_proofs,
+            advertise: Some(listen),
             role,
+            path: None,
         };
         write_json(&dir.join(format!("nodes/{name}.json")), &cfg, true)?;
     }
@@ -174,6 +197,14 @@ pub fn init(dir: &Path, plan: &Plan) -> Result<()> {
     write_json(&dir.join("registrar.json"), &registrar, true)?;
     // Written last: its presence marks a complete network.
     write_json(&dir.join("directory.json"), &directory, false)
+}
+
+/// A fresh `(secret, public)` token key pair, hexadecimal.
+pub fn new_token_key() -> (String, String) {
+    let mut wide = [0u8; 32];
+    wide[..31].copy_from_slice(&random32()[..31]);
+    let k = crate::tokens::token_key(&wide).expect("below the group order");
+    (hex::encode(wide), hex::encode(k.public()))
 }
 
 /// A running node. Dropping it does not stop it; see [`Running::stop`].
@@ -196,16 +227,20 @@ impl Running {
 
 pub async fn start(cfg: &NodeConfig) -> Result<Running> {
     let dir: Directory = read_json(&cfg.directory)?;
+    let network_id = dir.genesis()?.manifest.network_id;
+    let mut evaluator = None;
     let mut tasks = vec![];
     let (mut kept, mut follow) = (None, None);
     let service: Arc<dyn crate::net::Service> = match &cfg.role {
-        Role::Evaluator { shares, rate_per_second } => {
-            let shares = shares.iter().map(ShareFile::share).collect::<Result<_>>()?;
-            Arc::new(Evaluator::new(shares, *rate_per_second))
+        Role::Evaluator { .. } => {
+            let e = Arc::new(Evaluator::open(cfg, &network_id)?);
+            evaluator = Some(e.clone());
+            e
         }
         Role::Relay { gateway } => Arc::new(Relay { gateway: gateway.clone(), caller: Caller::new()? }),
-        Role::Gateway { key_seed } => {
-            Arc::new(Gateway::new(&hex32(key_seed)?, dir.targets(), Caller::new()?)?)
+        Role::Gateway { key_seed, batch_ms } => {
+            let window = Duration::from_millis(*batch_ms);
+            Arc::new(Gateway::new(&hex32(key_seed)?, &dir, network_id, Caller::new()?, window)?)
         }
         Role::Validator { db, .. } | Role::Replica { db } => {
             let key = match &cfg.role {
@@ -230,9 +265,26 @@ pub async fn start(cfg: &NodeConfig) -> Result<Running> {
             n.sync_loop(peers).await;
             Ok(())
         }));
+        let n = node.clone();
+        let me = match cfg.advertise {
+            Some(addr) => Some(Peer { addr, cert_sha256: cfg.identity.fingerprint()? }),
+            None => None,
+        };
+        tasks.push(tokio::spawn(async move {
+            n.gossip_loop(me).await;
+            Ok(())
+        }));
         if is_validator {
             tasks.push(tokio::spawn(node.clone().consensus_loop(Duration::from_secs(1))));
         }
+    }
+    if let Some(e) = evaluator {
+        let opts = Options { insecure_lab_proofs: cfg.insecure_lab_proofs, ..Options::default() };
+        let client = Client::new(read_json(&cfg.directory)?, opts)?;
+        tasks.push(tokio::spawn(async move {
+            e.follow(client).await;
+            Ok(())
+        }));
     }
     Ok(Running { endpoint, node: kept, tasks })
 }

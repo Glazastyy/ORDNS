@@ -2,6 +2,7 @@
 //! response per QUIC stream.
 
 use crate::consensus::Msg;
+use crate::net::Peer;
 use ordns_core::cbor::{Bytes, Cbor, Reader, Writer};
 use ordns_core::manifest::*;
 use ordns_core::smt::Proof;
@@ -72,7 +73,36 @@ pub enum Request {
     /// Between validators.
     Consensus { message: Msg } = 16,
     Gossip { tx: Tx } = 17,
+    /// Pushes a newly finalized height. Large deltas are left out, for the
+    /// receiver to fetch.
+    Announce { checkpoint: Checkpoint, delta: Option<Delta> } = 18,
+    /// Peer discovery: asks for known nodes, optionally introducing oneself.
+    Peers { me: Option<PeerInfo> } = 19,
+    /// Blind issuance of evaluation tokens.
+    Tokens { blinded: Vec<[u8; 32]> } = 20,
+    /// Cover traffic: looks like a submission to the relay, and is dropped by
+    /// the gateway.
+    Cover { padding: Bytes } = 21,
+    /// Between evaluators, during a key ceremony.
+    Ceremony { session: [u8; 32], phase: u64, from: u64, signature: [u8; 64] } = 22,
 }
+}
+
+cbor_struct! {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PeerInfo { pub addr: String, pub cert_sha256: [u8; 32] }
+}
+
+impl From<&Peer> for PeerInfo {
+    fn from(p: &Peer) -> Self {
+        let cert_sha256 = crate::config::hex32(&p.cert_sha256).unwrap_or_default();
+        PeerInfo { addr: p.addr.to_string(), cert_sha256 }
+    }
+}
+impl PeerInfo {
+    pub fn peer(&self) -> Option<Peer> {
+        Some(Peer { addr: self.addr.parse().ok()?, cert_sha256: hex::encode(self.cert_sha256) })
+    }
 }
 
 cbor_struct! {
@@ -118,6 +148,9 @@ pub enum Response {
     PirIndex { entries: Vec<([u8; 32], [u8; 32])>, row: u64, checkpoint: Checkpoint } = 12,
     PirAnswer { xor: Bytes } = 13,
     Encapsulated { encapsulated: Bytes } = 14,
+    Peers { peers: Vec<PeerInfo> } = 15,
+    Tokens { evaluated: Vec<PartialEval> } = 16,
+    Ceremony { payload: Bytes, signature: [u8; 64] } = 17,
 }
 }
 
@@ -147,7 +180,9 @@ pub fn request_limit(first: &[u8]) -> usize {
     // [array header, method tag, ...]; tags below 24 take a single octet.
     match first.get(1) {
         Some(2 | 6) => 2 * MIB,
-        Some(13 | 14 | 15 | 17) => 3 * MIB,
+        Some(13 | 14 | 15 | 17 | 21) => 3 * MIB,
+        Some(18) => 2 * MIB,
+        Some(20) => 4096,
         Some(12) => 16 * MIB,
         Some(16) => MAX_REQUEST,
         _ => 1024,

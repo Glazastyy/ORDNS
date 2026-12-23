@@ -12,7 +12,7 @@ export ORDNS_DIRECTORY=$PWD/net/directory.json
 "$ordns" devnet run --dir net > net.log 2>&1 &
 trap 'kill $!' EXIT
 sleep 12
-"$ordns" status | head -2
+"$ordns" status
 "$ordns" zone init zone.json empresa.example
 "$ordns" registrar issue zone.json.request --out grant.json --registrar net/registrar.json
 "$ordns" zone install zone.json grant.json

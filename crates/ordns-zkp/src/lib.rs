@@ -22,6 +22,8 @@ pub trait ProofSystem: Send + Sync {
     fn circuit_id(&self) -> Hash;
     fn verify(&self, statement: &Statement, proof: &[u8]) -> Result<()>;
     fn prove(&self, statement: &Statement, witness: &Witness) -> Result<Vec<u8>>;
+    /// Approximate proof size, for shaping cover traffic.
+    fn typical_size(&self) -> usize;
 }
 
 /// Selects the backend a manifest demands. There is no per-request
@@ -59,6 +61,9 @@ impl ProofSystem for LabInsecure {
     fn circuit_id(&self) -> Hash {
         ordns_core::hash::sha256(Self::NAME.as_bytes())
     }
+    fn typical_size(&self) -> usize {
+        64
+    }
     fn verify(&self, s: &Statement, proof: &[u8]) -> Result<()> {
         let sig = proof.try_into().map_err(|_| Error::InvalidProof("length".into()))?;
         ordns_core::types::verify_sig(&Self::key().verifying_key().to_bytes(), &s.to_cbor(), sig)
@@ -94,6 +99,9 @@ mod risc0 {
         }
         fn circuit_id(&self) -> Hash {
             GUEST_ID
+        }
+        fn typical_size(&self) -> usize {
+            223_000
         }
         fn verify(&self, s: &Statement, proof: &[u8]) -> Result<()> {
             // `bincode::deserialize` would accept trailing bytes.
