@@ -627,7 +627,7 @@ async fn equivocation_halts_the_client() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn stub_speaks_dns_and_never_downgrades() {
-    use hickory_proto::op::{Message, Query, ResponseCode};
+    use hickory_proto::op::{Message, MessageType, OpCode, Query, ResponseCode};
     use hickory_proto::rr::RecordType;
     let mut lab = Lab::new().await;
     let mut z = lab.zone("empresa.example");
@@ -650,8 +650,8 @@ async fn stub_speaks_dns_and_never_downgrades() {
     tokio::time::sleep(Duration::from_millis(300)).await;
 
     let query = |name: &str, t: RecordType| {
-        let mut m = Message::new();
-        m.set_id(77).add_query(Query::query(hickory_proto::rr::Name::from_ascii(name).unwrap(), t));
+        let mut m = Message::new(77, MessageType::Query, OpCode::Query);
+        m.add_query(Query::query(hickory_proto::rr::Name::from_ascii(name).unwrap(), t));
         m.to_vec().unwrap()
     };
     let ask = |name: &'static str, t: RecordType| {
@@ -665,19 +665,19 @@ async fn stub_speaks_dns_and_never_downgrades() {
         }
     };
     let r = ask("Empresa.Example.", RecordType::A).await;
-    assert_eq!((r.id(), r.response_code(), r.answers().len()), (77, ResponseCode::NoError, 1));
-    assert_eq!(r.answers()[0].data().to_string(), "192.0.2.5");
+    assert_eq!((r.id, r.response_code, r.answers.len()), (77, ResponseCode::NoError, 1));
+    assert_eq!(r.answers[0].data.to_string(), "192.0.2.5");
     let r = ask("empresa.example.", RecordType::AAAA).await;
-    assert_eq!((r.response_code(), r.answers().len()), (ResponseCode::NoError, 0));
+    assert_eq!((r.response_code, r.answers.len()), (ResponseCode::NoError, 0));
     let r = ask("empresa.example.", RecordType::SRV).await;
-    assert_eq!((r.response_code(), r.answers().len()), (ResponseCode::NoError, 0));
-    assert_eq!(ask("no.empresa.example.", RecordType::A).await.response_code(), ResponseCode::NXDomain);
+    assert_eq!((r.response_code, r.answers.len()), (ResponseCode::NoError, 0));
+    assert_eq!(ask("no.empresa.example.", RecordType::A).await.response_code, ResponseCode::NXDomain);
 
     // Too big for UDP: truncated there, complete over TCP.
-    assert!(ask("big.empresa.example.", RecordType::TXT).await.truncated());
+    assert!(ask("big.empresa.example.", RecordType::TXT).await.truncation);
     let big = tokio::task::spawn_blocking(move || {
         use std::io::{Read, Write};
-        let mut m = Message::new();
+        let mut m = Message::query();
         let q = hickory_proto::rr::Name::from_ascii("big.empresa.example.").unwrap();
         m.add_query(Query::query(q, RecordType::TXT));
         let (q, mut s) = (m.to_vec().unwrap(), std::net::TcpStream::connect(listen).unwrap());
@@ -689,13 +689,13 @@ async fn stub_speaks_dns_and_never_downgrades() {
         s.read_exact(&mut b).unwrap();
         Message::from_vec(&b).unwrap()
     });
-    assert_eq!(big.await.unwrap().answers().len(), 1);
+    assert_eq!(big.await.unwrap().answers.len(), 1);
 
     // With the evaluators gone, a migrated name fails and nothing leaks.
     for i in 1..=4 {
         lab.stop(&format!("evaluator-{i}")).await;
     }
-    assert_eq!(ask("other.empresa.example.", RecordType::A).await.response_code(), ResponseCode::ServFail);
+    assert_eq!(ask("other.empresa.example.", RecordType::A).await.response_code, ResponseCode::ServFail);
     let mut b = [0; 512];
     assert!(legacy.recv_from(&mut b).is_err(), "query for a migrated name reached legacy DNS");
     // Names outside the migrated scopes are forwarded.
@@ -1018,7 +1018,7 @@ async fn renewal_and_recovery_of_a_credential() {
 /// replica and stay cached for as long as they are true, not longer.
 #[tokio::test(flavor = "multi_thread")]
 async fn bridge_caches_exactly_while_true() {
-    use hickory_proto::op::{Message, Query, ResponseCode};
+    use hickory_proto::op::{Message, MessageType, OpCode, Query, ResponseCode};
     use hickory_proto::rr::{DNSClass, RecordType};
     use ordns_node::bridge::Bridge;
     let mut lab = Lab::with(|p| p.params.freshness = 6).await;
@@ -1045,8 +1045,9 @@ async fn bridge_caches_exactly_while_true() {
     let ask = |name: Name, class: DNSClass, t: RecordType| async move {
         let mut q = Query::query(hickory_proto::rr::Name::from_ascii(format!("{name}.")).unwrap(), t);
         q.set_query_class(class);
-        let mut m = Message::new();
-        m.set_id(7).set_recursion_desired(true).add_query(q);
+        let mut m = Message::new(7, MessageType::Query, OpCode::Query);
+        m.metadata.recursion_desired = true;
+        m.add_query(q);
         let s = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
         s.send_to(&m.to_vec().unwrap(), listen).await.unwrap();
         let mut b = [0; 4096];
@@ -1055,8 +1056,8 @@ async fn bridge_caches_exactly_while_true() {
     };
     let addr = |name: Name| async move {
         let r = ask(name, DNSClass::IN, RecordType::A).await;
-        match r.response_code() {
-            ResponseCode::NoError => r.answers()[0].data().to_string(),
+        match r.response_code {
+            ResponseCode::NoError => r.answers[0].data.to_string(),
             e => e.to_string(),
         }
     };
@@ -1072,9 +1073,9 @@ async fn bridge_caches_exactly_while_true() {
     let stats = front.stats();
     assert!(stats.starts_with("hits=80 misses=80 failures=0"), "{stats}");
     let r = ask(host(70), DNSClass::IN, RecordType::A).await;
-    assert_eq!(r.name_servers().len(), 1, "no SOA, so nobody may cache the absence");
+    assert_eq!(r.authorities.len(), 1, "no SOA, so nobody may cache the absence");
     let r = ask(n("scopes.ordns"), DNSClass::CH, RecordType::TXT).await;
-    assert_eq!(r.answers()[0].data().to_string(), "example.");
+    assert_eq!(r.answers[0].data.to_string(), "example.");
 
     // TTLs are 300 s, but what changed is forgotten at once.
     z.publish(&c, &host(1), a(201), DAY).await.unwrap();

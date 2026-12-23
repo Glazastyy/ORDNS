@@ -234,8 +234,8 @@ fn to_dns(name: &Name, set: &RRset, max_ttl: u32) -> Result<Vec<rr::Record>> {
                 RData::Aaaa(a) => rr::RData::AAAA(AAAA((*a).into())),
                 RData::Cname(n) => rr::RData::CNAME(CNAME(host(n)?)),
                 RData::Mx(p, n) => rr::RData::MX(MX::new(*p as u16, host(n)?)),
-                RData::Txt(t) if t.is_empty() => rr::RData::TXT(TXT::from_bytes(vec![b""])),
-                RData::Txt(t) => rr::RData::TXT(TXT::from_bytes(t.chunks(255).collect())),
+                RData::Txt(t) if t.is_empty() => rr::RData::TXT(TXT::try_new([&b""[..]].into_iter())?),
+                RData::Txt(t) => rr::RData::TXT(TXT::try_new(t.chunks(255))?),
             };
             Ok(rr::Record::from_rdata(owner.clone(), ttl, data))
         })
@@ -435,18 +435,19 @@ impl Front {
         let (mut m, until, basis) = r.await.unwrap_or_else(|e| {
             self.counters.failures.fetch_add(1, Relaxed);
             warn!("resolution failed: {e}");
-            let mut m = Message::new();
-            m.set_response_code(ResponseCode::ServFail);
+            let mut m = Message::query();
+            m.metadata.response_code = ResponseCode::ServFail;
             (m, now() + FAILURE_TTL + 1, None)
         });
-        m.set_message_type(MessageType::Response).set_recursion_available(true);
-        m.set_authoritative(basis.is_some());
+        m.metadata.message_type = MessageType::Response;
+        m.metadata.recursion_available = true;
+        m.metadata.authoritative = basis.is_some();
         let mut wire = m.to_vec().unwrap_or_default();
         wire.resize(wire.len().max(HEADER), 0);
         // The question goes in as raw octets; compressed names point at it,
         // so it must also have been there while encoding.
         let question = raw.len() + 4;
-        if m.queries().is_empty() {
+        if m.queries.is_empty() {
             wire.splice(HEADER..HEADER, [key, &[0, 1]].concat());
             wire[5] = 1;
         }
@@ -479,7 +480,7 @@ impl Front {
         answer: &Answer,
         scope: Option<&Name>,
     ) -> Result<Message> {
-        let mut m = Message::new();
+        let mut m = Message::query();
         m.add_query(hickory_proto::op::Query::query(host(name)?, rtype));
         // Lets caches in front of us remember negative answers (RFC 2308).
         let soa = |s: &Name| -> Result<rr::Record> {
@@ -514,25 +515,25 @@ impl Front {
         }
         if !(found && wanted) {
             if let Some(s) = scope {
-                m.add_name_server(soa(s)?);
+                m.add_authority(soa(s)?);
             }
         }
-        m.set_response_code(code);
+        m.metadata.response_code = code;
         Ok(m)
     }
 
     /// Everything but ordinary queries: errors, and questions about us.
     async fn unusual(&self, packet: &[u8]) -> Option<Vec<u8>> {
         let q = Message::from_vec(packet).ok()?;
-        if q.message_type() != MessageType::Query {
+        if q.message_type != MessageType::Query {
             return None;
         }
-        let mut r = Message::new();
-        r.set_id(q.id()).set_message_type(MessageType::Response).set_op_code(q.op_code());
-        r.set_recursion_desired(q.recursion_desired()).set_recursion_available(true);
-        r.add_queries(q.queries().iter().cloned());
-        let code = match q.queries() {
-            _ if q.op_code() != OpCode::Query => ResponseCode::NotImp,
+        let mut r = Message::response(q.id, q.op_code);
+        r.metadata.recursion_desired = q.recursion_desired;
+        r.metadata.recursion_available = true;
+        r.add_queries(q.queries.iter().cloned());
+        let code = match &q.queries[..] {
+            _ if q.op_code != OpCode::Query => ResponseCode::NotImp,
             [one] if one.query_class() == DNSClass::CH && one.query_type() == RecordType::TXT => {
                 let text = match one.name().to_ascii().to_ascii_lowercase().as_str() {
                     // For plugins, to route by the governed list of scopes.
@@ -548,9 +549,9 @@ impl Front {
                 match text {
                     Some(t) => {
                         for t in t {
-                            let data = rr::RData::TXT(TXT::new(vec![t]));
+                            let data = rr::RData::TXT(TXT::try_new([t.into_bytes()].into_iter()).ok()?);
                             let mut a = rr::Record::from_rdata(one.name().clone(), 0, data);
-                            a.set_dns_class(DNSClass::CH);
+                            a.dns_class = DNSClass::CH;
                             r.add_answer(a);
                         }
                         ResponseCode::NoError
@@ -561,7 +562,7 @@ impl Front {
             [_] => ResponseCode::Refused,
             _ => ResponseCode::FormErr,
         };
-        r.set_response_code(code);
+        r.metadata.response_code = code;
         r.to_vec().ok()
     }
 
@@ -733,12 +734,14 @@ mod tests {
     use super::*;
 
     fn packet(name: &str, edns: Option<u16>) -> Vec<u8> {
-        let mut m = Message::new();
-        m.set_id(0x1234).set_recursion_desired(true);
+        let mut m = Message::new(0x1234, MessageType::Query, OpCode::Query);
+        m.metadata.recursion_desired = true;
         let q = hickory_proto::op::Query::query(rr::Name::from_ascii(name).unwrap(), RecordType::A);
         m.add_query(q);
         if let Some(n) = edns {
-            m.set_edns(hickory_proto::op::Edns::new()).extensions_mut().as_mut().unwrap().set_max_payload(n);
+            let mut e = hickory_proto::op::Edns::new();
+            e.set_max_payload(n);
+            m.set_edns(e);
         }
         m.to_vec().unwrap()
     }
@@ -785,11 +788,11 @@ mod tests {
     #[test]
     fn ready_answers_are_well_formed() {
         let name = Name::parse("www.exemplo.example").unwrap();
-        let mut m = Message::new();
+        let mut m = Message::query();
         m.add_query(hickory_proto::op::Query::query(host(&name).unwrap(), RecordType::A));
         let values = (0..40).map(|i| RData::A([192, 0, 2, i])).collect();
         m.add_answers(to_dns(&name, &RRset { rtype: RrType::A, ttl: 300, values }, 200).unwrap());
-        m.set_message_type(MessageType::Response);
+        m.metadata.message_type = MessageType::Response;
         let wire = m.to_vec().unwrap();
         let question = b"\x03www\x07exemplo\x07example\x00".len() + 4;
         let basis = Basis { configuration: [0; 32], objects: vec![], credentials: vec![], until: 1000 };
@@ -812,12 +815,12 @@ mod tests {
             Message::from_vec(&out).unwrap()
         };
         let m = ask(Some(4096), Some(0), 0);
-        assert_eq!((m.id(), m.answers().len(), m.answers()[0].ttl()), (0x1234, 40, 200));
-        assert!(m.recursion_desired() && m.extensions().is_some());
-        assert_eq!(m.queries()[0].name().to_string(), "wWw.exemplo.EXAMPLE.");
-        assert_eq!(ask(Some(4096), Some(0), 950).answers()[39].ttl(), 50);
+        assert_eq!((m.id, m.answers.len(), m.answers[0].ttl), (0x1234, 40, 200));
+        assert!(m.recursion_desired && m.edns.is_some());
+        assert_eq!(m.queries[0].name().to_string(), "wWw.exemplo.EXAMPLE.");
+        assert_eq!(ask(Some(4096), Some(0), 950).answers[39].ttl, 50);
         let m = ask(None, Some(0), 0);
-        assert!(m.truncated() && m.answers().is_empty() && m.extensions().is_none());
-        assert_eq!(ask(None, None, 0).answers().len(), 40);
+        assert!(m.truncation && m.answers.is_empty() && m.edns.is_none());
+        assert_eq!(ask(None, None, 0).answers.len(), 40);
     }
 }

@@ -1,0 +1,5 @@
+# On nightly, curve25519-dalek 4.1 may choose its AVX-512 backend, which computes
+# wrong results for chosen points (RUSTSEC-2026-0620).
+[toolchain]
+channel = "stable"
+components = ["clippy", "rustfmt"]

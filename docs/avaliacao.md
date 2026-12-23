@@ -7,12 +7,17 @@ demonstram maturidade nem superioridade sobre o DNS.
 
 ```sh
 cargo run --release -p ordns-eval -- all --samples 200      # tudo, menos provas reais
+cargo run --release -p ordns-eval -- private-reads          # leituras privadas por tamanho da base
+scripts/existing-dns.sh target/release/ordns <diretório vazio>   # com os servidores DNS de hoje
 cargo run --release -p ordns-zkp --features prove --example prove_bench
 scripts/real-proof-e2e.sh <ordns com --features prove> <diretório vazio>
 ```
 
 **Máquina:** virtual, 4 núcleos Intel Xeon a 2,3 GHz, 15 GB de memória, Linux 6.18, sem GPU. Clientes, 15 nós e a
-linha de base DNS dividem essa máquina, sem outra carga durante a medição.
+linha de base DNS dividem essa máquina, sem outra carga durante a medição, exceto onde se diz o contrário.
+
+**Código medido:** commit `f96b7b5`. Depois dele, o nó passou a usar outra versão da biblioteca que codifica mensagens
+DNS (hickory 0.26). As tabelas não foram refeitas; o caminho das respostas em cache não usa essa biblioteca.
 
 **Rede emulada:** todo enlace passa por um proxy que atrasa, descarta e conta octetos. RTT em ms a partir do
 cliente, e também entre nós, conforme o destino:
@@ -235,4 +240,5 @@ ainda não foi ensaiado.
 - Rede real, muitos clientes simultâneos na rede de longa distância, ou bases com mais de 100 mil objetos.
 - Vazamento de segredos em memória. Chaves usam `zeroize`, mas nenhum ensaio inspeciona a memória do processo.
 - Tempo como canal lateral no relay. Só o volume foi avaliado.
-- Auditoria externa: nenhuma foi feita.
+- Auditoria externa: nenhuma foi feita. `cargo audit` e `govulncheck` não acusam falha conhecida que alcance o nó, o
+  cliente ou o plugin; as exceções do primeiro, com o motivo de cada uma, estão em `.cargo/audit.toml`.

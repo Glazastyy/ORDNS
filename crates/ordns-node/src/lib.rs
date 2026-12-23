@@ -23,4 +23,5 @@ pub mod state;
 pub mod store;
 pub mod stub;
 pub mod tokens;
+pub mod tsig;
 pub mod zone;
