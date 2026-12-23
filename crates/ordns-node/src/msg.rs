@@ -1,0 +1,160 @@
+//! Wire messages (Table 6), framed as strict CBOR: one request and one
+//! response per QUIC stream.
+
+use crate::consensus::Msg;
+use ordns_core::cbor::{Bytes, Cbor, Reader, Writer};
+use ordns_core::manifest::*;
+use ordns_core::smt::Proof;
+use ordns_core::tvoprf::PartialEval;
+use ordns_core::types::*;
+use ordns_core::{cbor_struct, Error, Result};
+
+macro_rules! messages {
+    ($(#[$m:meta])* pub enum $n:ident { $($(#[$vm:meta])* $v:ident { $($f:ident : $t:ty),* } = $tag:literal),* $(,)? }) => {
+        $(#[$m])*
+        #[derive(Clone, Debug)]
+        #[allow(clippy::large_enum_variant)]
+        pub enum $n { $($(#[$vm])* $v { $($f: $t),* }),* }
+        impl Cbor for $n {
+            fn enc(&self, w: &mut Writer) {
+                match self {
+                    $($n::$v { $($f),* } => {
+                        w.array(1 $(+ { let _ = stringify!($f); 1 })*);
+                        w.uint($tag);
+                        $($f.enc(w);)*
+                    })*
+                }
+            }
+            fn dec(r: &mut Reader) -> Result<Self> {
+                let n = r.array()?;
+                let v = match r.uint()? {
+                    $($tag => {
+                        if n != 1 $(+ { let _ = stringify!($f); 1 })* {
+                            return Err(Error::Malformed("message arity".into()));
+                        }
+                        $n::$v { $($f: Cbor::dec(r)?),* }
+                    })*
+                    _ => return Err(Error::Malformed("unknown message".into())),
+                };
+                r.end();
+                Ok(v)
+            }
+        }
+    };
+}
+
+messages! {
+pub enum Request {
+    Eval { suite_id: u64, generation: u64, point: [u8; 32], token: Option<Bytes> } = 0,
+    Get { index: [u8; 32], min_height: u64 } = 1,
+    Put { envelope: Envelope } = 2,
+    Root { network_id: String, height: Option<u64> } = 3,
+    /// Partition of the state at `height`: objects whose index starts with
+    /// octet `prefix`.
+    Snapshot { height: u64, prefix: u64 } = 4,
+    Delta { from: u64, to: u64 } = 5,
+    Revoke { event: RevokeEvent, proof: Bytes } = 6,
+    /// Digests of every partition of a recent state, plus the non-object maps.
+    SnapshotManifest {} = 7,
+    /// Governance manifests from a sequence number on.
+    Manifests { from: u64 } = 8,
+    /// The complete authenticated revocation list. Fetching all of it avoids
+    /// linking a credential to the index just read.
+    Revocations {} = 9,
+    LogConsistency { from: u64, to: u64 } = 10,
+    /// Dense authenticated index for the PIR profile.
+    PirIndex { height: u64 } = 11,
+    PirQuery { height: u64, selection: Bytes } = 12,
+    Governance { manifest: SignedManifest } = 13,
+    /// Oblivious HTTP: client to relay, and relay to gateway.
+    Relay { encapsulated: Bytes } = 14,
+    Gateway { encapsulated: Bytes } = 15,
+    /// Between validators.
+    Consensus { message: Msg } = 16,
+    Gossip { tx: Tx } = 17,
+}
+}
+
+cbor_struct! {
+/// Finality receipt of a submission: a certified checkpoint and, for objects
+/// and revocations, the inclusion path of the new leaf under its roots.
+#[derive(Clone, Debug)]
+pub struct Receipt { pub checkpoint: Checkpoint, pub path: Option<Proof> }
+}
+
+cbor_struct! {
+#[derive(Clone, Debug)]
+pub struct SnapshotIndex {
+    pub checkpoint: Checkpoint,
+    /// Digest of partition `i` at position `i`; always 256 entries.
+    pub partitions: Vec<[u8; 32]>,
+    pub spent: Vec<([u8; 32], u64)>,
+    pub revoked: Vec<([u8; 32], u64)>,
+    pub log: Vec<[u8; 32]>,
+    pub anchors: Vec<CheckpointBody>,
+}
+}
+
+pub fn partition_digest(p: &Vec<Envelope>) -> [u8; 32] {
+    ordns_core::hash_labelled!("ORNS/snapshot-partition/v1", p)
+}
+
+messages! {
+pub enum Response {
+    Failure { code: u64, detail: String } = 0,
+    Done {} = 1,
+    Evaluated { partial: PartialEval } = 2,
+    Object { envelope: Option<Envelope>, path: Proof, checkpoint: Checkpoint } = 3,
+    Finalized { receipt: Receipt } = 4,
+    Root { checkpoint: Checkpoint, manifest: SignedManifest } = 5,
+    Partition { objects: Vec<Envelope> } = 6,
+    Deltas { deltas: Vec<(Checkpoint, Delta)> } = 7,
+    SnapshotIndex { index: SnapshotIndex } = 8,
+    Manifests { chain: Vec<SignedManifest> } = 9,
+    Revocations { list: Vec<([u8; 32], u64)>, checkpoint: Checkpoint } = 10,
+    LogConsistency { path: Vec<[u8; 32]> } = 11,
+    /// `entries` are `(index, H(Envelope))` in index order; `row` is the
+    /// fixed length of every database row.
+    PirIndex { entries: Vec<([u8; 32], [u8; 32])>, row: u64, checkpoint: Checkpoint } = 12,
+    PirAnswer { xor: Bytes } = 13,
+    Encapsulated { encapsulated: Bytes } = 14,
+}
+}
+
+impl From<Result<Response>> for Response {
+    fn from(r: Result<Response>) -> Self {
+        r.unwrap_or_else(|e| Response::Failure { code: e.code(), detail: e.detail() })
+    }
+}
+
+impl Response {
+    pub fn ok(self) -> Result<Response> {
+        match self {
+            Response::Failure { code, detail } => Err(Error::from_code(code, detail)),
+            r => Ok(r),
+        }
+    }
+}
+
+const MIB: usize = 1 << 20;
+
+/// Largest request any role accepts, by the first octets of its encoding.
+pub const MAX_REQUEST: usize = 32 * MIB;
+pub const MAX_RESPONSE: usize = 256 * MIB;
+
+/// Per-method limit, checked before decoding the body.
+pub fn request_limit(first: &[u8]) -> usize {
+    // [array header, method tag, ...]; tags below 24 take a single octet.
+    match first.get(1) {
+        Some(2 | 6) => 2 * MIB,
+        Some(13 | 14 | 15 | 17) => 3 * MIB,
+        Some(12) => 16 * MIB,
+        Some(16) => MAX_REQUEST,
+        _ => 1024,
+    }
+}
+
+/// Unexpected response type.
+pub fn unexpected<T>() -> Result<T> {
+    Err(Error::Malformed("unexpected response".into()))
+}

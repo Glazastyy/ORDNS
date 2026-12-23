@@ -1,0 +1,26 @@
+[workspace]
+resolver = "2"
+members = ["crates/ordns-core", "crates/ordns-zkp", "crates/ordns-node"]
+exclude = ["guest"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/glazastyy/ordns"
+
+[workspace.dependencies]
+ordns-core = { path = "crates/ordns-core" }
+ordns-zkp = { path = "crates/ordns-zkp" }
+thiserror = "2"
+hex = "0.4"
+rand_core = { version = "0.6", features = ["getrandom"] }
+
+[profile.release]
+debug = false
+
+# Curve arithmetic is far too slow at opt-level 0 for the test suite.
+[profile.dev.package."*"]
+opt-level = 3
+[profile.dev.package.ordns-core]
+opt-level = 2

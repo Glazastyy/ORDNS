@@ -1,0 +1,24 @@
+# The program proved in zero knowledge. Built separately (see build.sh): it
+# targets the zkVM and patches in RISC Zero's accelerated SHA-256 and curve.
+[package]
+name = "ordns-guest"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace]
+
+[dependencies]
+ordns-core = { path = "../crates/ordns-core", default-features = false }
+risc0-zkvm = { version = "=3.2.0", default-features = false, features = ["std"] }
+
+[patch.crates-io]
+curve25519-dalek = { git = "https://github.com/risc0/curve25519-dalek", tag = "curve25519-4.1.3-risczero.0" }
+crypto-bigint = { git = "https://github.com/risc0/RustCrypto-crypto-bigint", tag = "v0.5.5-risczero.0" }
+sha2 = { git = "https://github.com/risc0/RustCrypto-hashes", tag = "sha2-v0.10.9-risczero.0" }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = true
