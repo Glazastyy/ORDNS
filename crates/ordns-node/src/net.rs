@@ -1,0 +1,237 @@
+//! QUIC / TLS 1.3 transport with pinned self-signed certificates.
+//!
+//! Transport identities are unrelated to zone keys and carry no authority:
+//! all authority comes from signatures and proofs inside the messages.
+
+use crate::msg::*;
+use anyhow::{anyhow, Context, Result};
+use ordns_core::cbor::Cbor;
+use ordns_core::hash::sha256;
+use ordns_core::Error;
+use quinn::{ClientConfig, Connection, Endpoint, ServerConfig, TransportConfig, VarInt};
+use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::crypto::{ring, verify_tls12_signature, verify_tls13_signature, CryptoProvider};
+use rustls::pki_types::{CertificateDer, PrivatePkcs8KeyDer, ServerName, UnixTime};
+use rustls::{DigitallySignedStruct, SignatureScheme};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::net::SocketAddr;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::sync::Semaphore;
+
+const ALPN: &[u8] = b"orns/1";
+/// Requests a connection may have in flight, and connections per endpoint.
+const MAX_STREAMS: u32 = 64;
+const MAX_CONNECTIONS: usize = 1024;
+
+/// Address and certificate fingerprint of a node.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Peer {
+    pub addr: SocketAddr,
+    /// SHA-256 of the DER certificate, hexadecimal.
+    pub cert_sha256: String,
+}
+
+/// A node's transport identity.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Identity {
+    pub cert: String,
+    pub key: String,
+}
+
+impl Identity {
+    pub fn generate() -> Result<Self> {
+        let c = rcgen::generate_simple_self_signed(vec!["orns".into()])?;
+        Ok(Identity { cert: hex::encode(c.cert.der()), key: hex::encode(c.key_pair.serialize_der()) })
+    }
+    pub fn fingerprint(&self) -> Result<String> {
+        Ok(hex::encode(sha256(&hex::decode(&self.cert)?)))
+    }
+}
+
+/// The lab profile uses the suite of the paper, which has no post-quantum key
+/// exchange; hence the deprecation notice in recent rustls versions.
+#[allow(deprecated)]
+fn provider() -> CryptoProvider {
+    ring::default_provider()
+}
+
+fn transport() -> Arc<TransportConfig> {
+    let mut t = TransportConfig::default();
+    t.max_concurrent_bidi_streams(VarInt::from_u32(MAX_STREAMS));
+    t.max_concurrent_uni_streams(VarInt::from_u32(0));
+    t.max_idle_timeout(Some(Duration::from_secs(20).try_into().expect("fits")));
+    t.keep_alive_interval(Some(Duration::from_secs(5)));
+    Arc::new(t)
+}
+
+#[async_trait::async_trait]
+pub trait Service: Send + Sync + 'static {
+    async fn handle(&self, from: SocketAddr, req: Request) -> ordns_core::Result<Response>;
+}
+
+/// Binds `listen` and serves until the returned endpoint is closed.
+pub fn serve(listen: SocketAddr, id: &Identity, service: Arc<dyn Service>) -> Result<Endpoint> {
+    let cert = CertificateDer::from(hex::decode(&id.cert)?);
+    let key = PrivatePkcs8KeyDer::from(hex::decode(&id.key)?);
+    let mut tls = rustls::ServerConfig::builder_with_provider(Arc::new(provider()))
+        .with_protocol_versions(&[&rustls::version::TLS13])?
+        .with_no_client_auth()
+        .with_single_cert(vec![cert], key.into())?;
+    tls.alpn_protocols = vec![ALPN.to_vec()];
+    let mut cfg =
+        ServerConfig::with_crypto(Arc::new(quinn::crypto::rustls::QuicServerConfig::try_from(tls)?));
+    cfg.transport_config(transport());
+    let ep = Endpoint::server(cfg, listen).with_context(|| format!("binding {listen}"))?;
+    let accept = ep.clone();
+    tokio::spawn(async move {
+        let slots = Arc::new(Semaphore::new(MAX_CONNECTIONS));
+        while let Some(inc) = accept.accept().await {
+            let Ok(permit) = slots.clone().try_acquire_owned() else {
+                inc.refuse();
+                continue;
+            };
+            let service = service.clone();
+            tokio::spawn(async move {
+                let _permit = permit;
+                let Ok(conn) = inc.await else { return };
+                while let Ok((send, recv)) = conn.accept_bi().await {
+                    tokio::spawn(serve_stream(conn.remote_address(), send, recv, service.clone()));
+                }
+            });
+        }
+    });
+    Ok(ep)
+}
+
+async fn serve_stream(
+    from: SocketAddr,
+    mut send: quinn::SendStream,
+    mut recv: quinn::RecvStream,
+    service: Arc<dyn Service>,
+) {
+    let read = async {
+        let malformed = |s: &str| Error::Malformed(s.into());
+        let mut buf = vec![0u8; 2];
+        recv.read_exact(&mut buf).await.map_err(|_| malformed("truncated request"))?;
+        let rest = recv.read_to_end(request_limit(&buf)).await.map_err(|_| malformed("request too large"))?;
+        buf.extend(rest);
+        Request::from_cbor(&buf)
+    };
+    // Slow senders must not hold a stream forever.
+    let req = match tokio::time::timeout(Duration::from_secs(20), read).await {
+        Ok(r) => r,
+        Err(_) => return,
+    };
+    let resp: Response = match req {
+        Ok(r) => service.handle(from, r).await,
+        Err(e) => Err(e),
+    }
+    .into();
+    if send.write_all(&resp.to_cbor()).await.is_ok() {
+        let _ = send.finish();
+        let _ = send.stopped().await;
+    }
+}
+
+/// Accepts exactly one certificate, identified by its fingerprint.
+#[derive(Debug)]
+struct Pinned {
+    fingerprint: Vec<u8>,
+    provider: Arc<CryptoProvider>,
+}
+
+impl ServerCertVerifier for Pinned {
+    fn verify_server_cert(
+        &self,
+        cert: &CertificateDer,
+        _: &[CertificateDer],
+        _: &ServerName,
+        _: &[u8],
+        _: UnixTime,
+    ) -> Result<ServerCertVerified, rustls::Error> {
+        if sha256(cert).as_slice() == self.fingerprint {
+            Ok(ServerCertVerified::assertion())
+        } else {
+            Err(rustls::Error::General("certificate does not match the pinned fingerprint".into()))
+        }
+    }
+    fn verify_tls12_signature(
+        &self,
+        m: &[u8],
+        c: &CertificateDer,
+        d: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        verify_tls12_signature(m, c, d, &self.provider.signature_verification_algorithms)
+    }
+    fn verify_tls13_signature(
+        &self,
+        m: &[u8],
+        c: &CertificateDer,
+        d: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        verify_tls13_signature(m, c, d, &self.provider.signature_verification_algorithms)
+    }
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.provider.signature_verification_algorithms.supported_schemes()
+    }
+}
+
+/// Outgoing calls. Connections are reused within one `Caller` only, so
+/// clients keep separate instances for activities that must not be linked.
+pub struct Caller {
+    endpoint: Endpoint,
+    conns: Mutex<HashMap<Peer, Connection>>,
+}
+
+impl Caller {
+    pub fn new() -> Result<Self> {
+        let endpoint = Endpoint::client((std::net::Ipv6Addr::UNSPECIFIED, 0).into())
+            .or_else(|_| Endpoint::client((std::net::Ipv4Addr::UNSPECIFIED, 0).into()))?;
+        Ok(Caller { endpoint, conns: Mutex::default() })
+    }
+
+    async fn connect(&self, p: &Peer) -> Result<Connection> {
+        if let Some(c) = self.conns.lock().unwrap().get(p) {
+            if c.close_reason().is_none() {
+                return Ok(c.clone());
+            }
+        }
+        let provider = Arc::new(provider());
+        let pinned = Pinned { fingerprint: hex::decode(&p.cert_sha256)?, provider: provider.clone() };
+        let mut tls = rustls::ClientConfig::builder_with_provider(provider)
+            .with_protocol_versions(&[&rustls::version::TLS13])?
+            .dangerous()
+            .with_custom_certificate_verifier(Arc::new(pinned))
+            .with_no_client_auth();
+        tls.alpn_protocols = vec![ALPN.to_vec()];
+        // Session tickets would let a server link separate connections.
+        tls.resumption = rustls::client::Resumption::disabled();
+        let mut cfg = ClientConfig::new(Arc::new(quinn::crypto::rustls::QuicClientConfig::try_from(tls)?));
+        cfg.transport_config(transport());
+        // The socket may be dual-stack, which needs mapped IPv4 addresses.
+        let addr = match (self.endpoint.local_addr()?, p.addr) {
+            (SocketAddr::V6(_), SocketAddr::V4(a)) => (a.ip().to_ipv6_mapped(), a.port()).into(),
+            (_, a) => a,
+        };
+        let c = self.endpoint.connect_with(cfg, addr, "orns")?.await?;
+        self.conns.lock().unwrap().insert(p.clone(), c.clone());
+        Ok(c)
+    }
+
+    pub async fn call(&self, p: &Peer, req: &Request, timeout: Duration) -> ordns_core::Result<Response> {
+        let bytes = req.to_cbor();
+        let io = async {
+            let (mut send, mut recv) = self.connect(p).await?.open_bi().await?;
+            send.write_all(&bytes).await?;
+            send.finish()?;
+            Ok::<_, anyhow::Error>(recv.read_to_end(MAX_RESPONSE).await?)
+        };
+        let out = tokio::time::timeout(timeout, io)
+            .await
+            .unwrap_or_else(|_| Err(anyhow!("timed out")))
+            .map_err(|e| Error::Unavailable(format!("{}: {e:#}", p.addr)))?;
+        Response::from_cbor(&out)?.ok()
+    }
+}
