@@ -31,13 +31,19 @@ ordns zone set empresa.json api.empresa.example "A 300 192.0.2.10" "TXT 60 olá"
 ordns zone set empresa.json www.empresa.example "CNAME 300 api.empresa.example"
 
 ordns resolve www.empresa.example A
-ordns resolve www.empresa.example A --oblivious --private   # via relay OHTTP e PIR
+ordns resolve www.empresa.example A --oblivious --private   # via relay OHTTP, com leitura homomórfica
 ordns stub --listen 127.0.0.1:5353 &                        # DNS comum: dig @127.0.0.1 -p 5353 ...
 ordns registrar revoke empresa.example
 ```
 
 `scripts/independent-network.sh target/release/ordns` mostra o caso sério: operadores que não confiam uns nos
 outros fundam uma rede, renovam a chave dos avaliadores e recuperam uma zona roubada.
+
+### Usar com o DNS que você já tem
+
+`ordns bridge` põe uma réplica verificada atrás de DNS comum, e `ordns connect unbound|bind|powerdns|knot|dnsmasq|coredns`
+imprime a configuração para o seu resolvedor atual. `ordns zone sync` publica a partir do servidor autoritativo atual,
+por transferência de zona. Há também um plugin de CoreDNS. Veja [`docs/adocao.md`](docs/adocao.md).
 
 ### Uma rede entre operadores independentes
 
@@ -60,13 +66,26 @@ sozinhos as parcelas substituídas.
 | Opção | Efeito |
 |---|---|
 | `--oblivious` | Relay e gateway OHTTP, com tokens cegos no lugar do endereço para limitar avaliações |
-| `--private` | PIR de dois servidores: nenhuma réplica sabe qual objeto foi lido |
+| `--private` | Leitura homomórfica: a réplica calcula a resposta cifrada sem conhecer a pergunta nem o resultado |
+| `--private=two-server` | PIR de dois servidores: mais barato, mas supõe que as duas réplicas não conspiram |
 | `--max-delay 600` | Atraso aleatório antes de publicar, contra correlação temporal |
 | `ordns cover --submissions` | Tráfego de cobertura em intervalos aleatórios |
 | `--cache-key /outro/volume/k` | Chave do cache local cifrado fora do disco do cache |
 
 O gateway junta submissões numa janela e as solta embaralhadas. Com `ORDNS_PASSPHRASE` definida, os arquivos
 secretos (nós, zonas, AR, governança) são gravados cifrados com Argon2id e AES-256-GCM-SIV.
+
+#### Criptografia homomórfica
+
+A réplica avalia a seleção sobre o estado inteiro com a chave pública do cliente (BFV, parâmetros do SealPIR, 128 bits de
+segurança). Ela não aprende o objeto lido, nem se algo foi encontrado, e basta **uma** réplica, sem supor que duas não
+conspirem. O resultado é um trecho da árvore autenticada, que o cliente confere contra a raiz finalizada: uma réplica
+que minta é descoberta. A chave é nova a cada leitura, para que consultas não sejam ligadas entre si.
+
+O preço: cada leitura toca a base inteira. O cliente envia de 0,7 a 1,2 MB, e o servidor gasta de décimos de segundo a
+alguns segundos, conforme a base ([medições](docs/avaliacao.md)). As réplicas a oferecem até `homomorphic_mib` de memória
+(1 GiB por padrão, dezenas de milhares de objetos); acima disso recusam, e o cliente falha em vez de ler às claras. Ela
+protege a **leitura**: quem avalia nomes já recebe só pontos cegos, e `--oblivious` esconde o endereço.
 
 ### Provas de conhecimento zero reais
 
@@ -98,7 +117,8 @@ conhecida. Ele não vaza credenciais, mas qualquer um pode forjá-lo. Um nó só
 | `crates/ordns-zkp` | Provadores e verificadores; ELF do guest e seu image ID |
 | `crates/ordns-eval` | Medições sob rede de longa distância emulada; resultados em [`docs/avaliacao.md`](docs/avaliacao.md) |
 | `vectors` | Vetores de teste para outras implementações, conferidos por um teste |
-| `crates/ordns-node` | Estado, consenso, armazenamento, QUIC, papéis da rede, cliente, stub DNS e o binário `ordns` |
+| `crates/ordns-node` | Estado, consenso, armazenamento, QUIC, papéis da rede, cliente, stub DNS, ponte e o binário `ordns` |
+| `plugins/coredns` | Plugin do CoreDNS |
 
 ## Da especificação ao código
 
@@ -110,7 +130,7 @@ conhecida. Ele não vaza credenciais, mas qualquer um pode forjá-lo. Um nó só
 | 6 `Record`, `Envelope`, preenchimento, AES-256-GCM-SIV | `types.rs`, `record.rs` |
 | 7 Relação NIZK e quotas | `relation.rs` |
 | 8 Mapas autenticados, checkpoints, BFT, snapshots | `smt.rs`, `log.rs`, `state.rs`, `consensus.rs`, `node.rs` |
-| 9 Resolução, OHTTP, lotes, cobertura, PIR, stub | `client.rs`, `roles.rs`, `pir.rs`, `stub.rs` |
+| 9 Resolução, OHTTP, lotes, cobertura, PIR, stub | `client.rs`, `batch.rs`, `roles.rs`, `pir.rs`, `stub.rs`, `bridge.rs` |
 | 10 Revogação, recuperação, rotação, DKG em rede | `relation.rs`, `zone.rs`, `dkg.rs`, `ceremony.rs`, `setup.rs`, `manifest.rs` |
 | 12.2 e 15 Avaliação experimental | `ordns-eval`, `docs/avaliacao.md` |
 | Tabela 7 Ensaios adversariais | `ordns-core/tests`, `ordns-node/tests` |
@@ -134,9 +154,8 @@ conhecida. Ele não vaza credenciais, mas qualquer um pode forjá-lo. Um nó só
 
 ## Limites
 
-- **O tamanho da prova domina o armazenamento.** O envelope inclui a prova, então a Tabela 4 (1 a 4 KiB por
-  objeto) subestima muito o custo real com recibos STARK. Reduzir isso exige recursão para uma prova curta ou
-  mudar o resumo do envelope.
+- **O tamanho da prova domina o log.** Cada publicação leva 223 KB. O envelope guarda só o resumo da prova, então
+  leituras e snapshots ficam leves, mas o log de transações, que permite auditar tudo, cresce nesse ritmo.
 - **Conhecimento zero depende do RISC Zero.** Usa-se só o recibo sucinto, porque o composto revelaria o número
   de segmentos e resumos da memória intermediária. O tempo de geração da prova é um canal lateral local.
 - **Cerimônias abortam em vez de se curar:** o participante desonesto é identificado, e os demais recomeçam sem
@@ -146,12 +165,16 @@ conhecida. Ele não vaza credenciais, mas qualquer um pode forjá-lo. Um nó só
 - **Cobertura e atraso dependem de uso:** com poucos publicadores, um lote esconde pouco. O tempo até o recibo e o
   volume total ainda são visíveis para quem observa o cliente.
 - **Fora da v0.1 por decisão da própria especificação:** delegação, curingas, SRV, NAPTR e DNAME.
-- **PIR** é a linha de base linear da especificação: cada consulta percorre a base inteira em duas réplicas.
+- **Leituras privadas são lineares:** cada consulta percorre a base inteira, com uma réplica ou com duas.
+- **A biblioteca homomórfica (`fhe`) não foi auditada.** Uma réplica maliciosa pode estragar respostas escolhidas e
+  observar se o cliente tenta de novo; a conferência detecta a mentira, mas a nova tentativa é visível.
+- **A ponte vê as consultas** de quem a usa por DNS comum, como todo resolvedor.
 
 ## Desenvolvimento
 
 ```sh
 cargo test --workspace                         # inclui redes completas sobre QUIC
+scripts/existing-dns.sh target/release/ordns /tmp/ensaio     # com BIND, Unbound, PowerDNS… de verdade
 cargo run --release -p ordns-eval -- all       # medições; alguns minutos
 cargo run --release -p ordns-zkp --features prove --example prove_bench
 UPDATE_VECTORS=1 cargo test -p ordns-core --test vectors

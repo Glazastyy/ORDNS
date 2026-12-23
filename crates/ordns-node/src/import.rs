@@ -23,6 +23,8 @@ use tracing::{info, warn};
 /// Limits of a transfer, against a runaway server.
 const MAX_RECORDS: usize = 2_000_000;
 const TIMEOUT: Duration = Duration::from_secs(300);
+/// First pause after a failure.
+const RETRY: Duration = Duration::from_secs(5);
 
 /// Transfer key: `[algorithm:]name:base64`, as `dig -y` takes it.
 #[derive(Clone)]
@@ -314,7 +316,7 @@ pub async fn follow(
         Some(a) => Some(UdpSocket::bind(a).await.with_context(|| format!("binding {a}"))?),
         None => None,
     };
-    let (mut last, mut checked) = (None, 0);
+    let (mut last, mut checked, mut retry) = (None, 0, Duration::ZERO);
     loop {
         // An unchanged zone still has leases to renew.
         let due = now() >= checked + (o.lease / 10).min(DAY / 4);
@@ -326,16 +328,22 @@ pub async fn follow(
             }
             anyhow::Ok(())
         };
-        if let Err(e) = round.await {
+        let failed = round.await.err();
+        // After a failure, sooner than usual, but ever later.
+        retry = if failed.is_some() { (retry * 2).clamp(RETRY, RETRY * 64) } else { Duration::ZERO };
+        let pause = if let Some(e) = failed {
             warn!("synchronization failed, will retry: {e:#}");
-        }
+            every.min(retry)
+        } else {
+            every
+        };
         let wait = async {
             match &socket {
                 Some(s) => notified(s, &apex).await,
                 None => std::future::pending().await,
             }
         };
-        let _ = tokio::time::timeout(every, wait).await;
+        let _ = tokio::time::timeout(pause, wait).await;
     }
 }
 

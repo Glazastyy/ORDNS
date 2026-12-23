@@ -223,6 +223,11 @@ impl Encoded {
 
     /// Homomorphic inner products of the encrypted selection with every
     /// column. The work done is the same for every query.
+    /// Octets of memory taken by the plaintexts.
+    pub fn memory(&self) -> usize {
+        self.columns.iter().map(Vec::len).sum::<usize>() * ENCODED
+    }
+
     pub fn answer(&self, key: &Bytes, queries: &[Bytes]) -> Result<Vec<Bytes>> {
         let n = self.columns.first().map_or(0, Vec::len);
         if queries.len() != QUERIES || n < QUERIES {

@@ -37,6 +37,33 @@
     },
     "inclusion_of_2_in_5": "825820a000000000000000000000000000000000000000000000000000000000000000825820f027fafe0754c52546eebd9a73fa12b2be8fb38371b1e5abe504975eca4162b85820ee29ffd5d2a757742940aea0b9e1b771ac31ba21b4629387abfa99bc033015b6",
     "keys": "SHA-256 of the octet i; value digests are the SHA-256 of the key",
+    "private_reads": {
+      "buckets_at_depth_4": [
+        6,
+        4,
+        13,
+        0,
+        14
+      ],
+      "cut_at_depth_4_of_5": [
+        "2259bae6ec905bf8dffd3bc587a055138adcb6ec0c634efe0f456979d2dfdc85",
+        "bab567c900e4c08916ed1211cdf9d355a0ced48a6f384bfcd9c470ac0c5e1907",
+        "bab567c900e4c08916ed1211cdf9d355a0ced48a6f384bfcd9c470ac0c5e1907",
+        "bab567c900e4c08916ed1211cdf9d355a0ced48a6f384bfcd9c470ac0c5e1907",
+        "b842bd266deb5dae1d0719d0d163ebfce2c383aad69b5741e78d053d264de680",
+        "bab567c900e4c08916ed1211cdf9d355a0ced48a6f384bfcd9c470ac0c5e1907",
+        "78b7eb8ae8254283650cd8896d4f56fc81aa46d84bb508bfc425245b3b33659c",
+        "bab567c900e4c08916ed1211cdf9d355a0ced48a6f384bfcd9c470ac0c5e1907",
+        "bab567c900e4c08916ed1211cdf9d355a0ced48a6f384bfcd9c470ac0c5e1907",
+        "bab567c900e4c08916ed1211cdf9d355a0ced48a6f384bfcd9c470ac0c5e1907",
+        "bab567c900e4c08916ed1211cdf9d355a0ced48a6f384bfcd9c470ac0c5e1907",
+        "bab567c900e4c08916ed1211cdf9d355a0ced48a6f384bfcd9c470ac0c5e1907",
+        "bab567c900e4c08916ed1211cdf9d355a0ced48a6f384bfcd9c470ac0c5e1907",
+        "7aa182b7c9ab6d1582a62d32f485751d56529e7639f425cc4abb96b003c81597",
+        "31c545f139664b0550b3f2deff95900c7c7cf2979163ebc668ba83181a8f4bd1",
+        "bab567c900e4c08916ed1211cdf9d355a0ced48a6f384bfcd9c470ac0c5e1907"
+      ]
+    },
     "records_roots": [
       "68aace15e1eb88e56b5686642686b6b0d2da9c06ace04034031f6911dbb45d3e",
       "22e635e0e9443bef4ef69e5abb58d289eae8826e45f398ece7f99e3931dfc182",

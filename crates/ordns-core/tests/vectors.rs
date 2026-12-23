@@ -12,7 +12,7 @@ use ordns_core::hash::{sha256, Hash, ZERO};
 use ordns_core::log::Log;
 use ordns_core::name::Name;
 use ordns_core::record::open;
-use ordns_core::smt::{value_digest, Smt, RECORDS, REVOKED, SPENT};
+use ordns_core::smt::{bucket, root_of_cut, value_digest, Smt, RECORDS, REVOKED, SPENT};
 use ordns_core::tvoprf::*;
 use ordns_core::types::*;
 use serde_json::{json, Value};
@@ -151,6 +151,7 @@ fn vectors() -> Value {
     let (present, absent) = (t.prove(&k(2)), t.prove(&k(9)));
     present.verify(&RECORDS, &t.root(), &k(2), Some(&sha256(&k(2)))).unwrap();
     absent.verify(&RECORDS, &t.root(), &k(9), None).unwrap();
+    assert_eq!(root_of_cut(&RECORDS, &t.cut(4)), Some(t.root()));
     let mut log = Log::default();
     let logs: Vec<Hash> = (0..5)
         .map(|i| {
@@ -208,6 +209,10 @@ fn vectors() -> Value {
             "records_roots": (1..=5).map(|n| hx(map(&RECORDS, n).root())).collect::<Vec<_>>(),
             "inclusion_of_2_in_5": hx(present.to_cbor()),
             "absence_of_9_in_5": hx(absent.to_cbor()),
+            "private_reads": {
+                "cut_at_depth_4_of_5": t.cut(4).iter().map(hx).collect::<Vec<_>>(),
+                "buckets_at_depth_4": (0..5).map(|i| bucket(&k(i), 4)).collect::<Vec<_>>(),
+            },
             "value_digest_of_7": hx(value_digest(&7u64)),
         },
         "log": {

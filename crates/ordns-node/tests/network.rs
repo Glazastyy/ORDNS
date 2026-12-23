@@ -1013,3 +1013,89 @@ async fn renewal_and_recovery_of_a_credential() {
     new.publish(&c, &name, a(4), DAY).await.unwrap();
     found_a(&c, &name, 4).await;
 }
+
+/// The bridge in front of existing resolvers: answers come from its own
+/// replica and stay cached for as long as they are true, not longer.
+#[tokio::test(flavor = "multi_thread")]
+async fn bridge_caches_exactly_while_true() {
+    use hickory_proto::op::{Message, Query, ResponseCode};
+    use hickory_proto::rr::{DNSClass, RecordType};
+    use ordns_node::bridge::Bridge;
+    let mut lab = Lab::with(|p| p.params.freshness = 6).await;
+    let (c, mut z) = (lab.client(), lab.zone_with_quota("empresa.example", 70));
+    let host = |i: usize| n(&format!("h{i}.empresa.example"));
+
+    // Many at once, but never more than the quota allows, nor a part of it.
+    let too_many = (0..71).map(|i| (host(i), a(1))).collect();
+    assert!(z.publish_many(&c, too_many, DAY, 8).await.unwrap_err().to_string().contains("quota"));
+    let names: Vec<_> = (0..60).map(|i| (host(i), a(i as u8))).collect();
+    assert_eq!(z.publish_many(&c, names, DAY, 8).await.unwrap().len(), 60);
+    assert_eq!((z.inventory().unwrap().len(), z.file.quota_next), (60, 60));
+    assert!(z.expiry(&host(3)) > 0);
+
+    let opts = Options { insecure_lab_proofs: true, ..Options::default() };
+    let bridge =
+        Bridge::open(lab.dir.clone(), &lab.path("bridge.db"), opts, FrontOptions::default()).unwrap();
+    let listen: SocketAddr = ([127, 0, 0, 1], PORT.fetch_add(40, Ordering::Relaxed)).into();
+    let front = bridge.front.clone();
+    let node = bridge.node.clone();
+    let serving = tokio::spawn(async move { bridge.serve(listen).await });
+    lab.eventually("replica", || async { node.fresh().is_ok_and(|s| s.records.len() == 60) }).await;
+
+    let ask = |name: Name, class: DNSClass, t: RecordType| async move {
+        let mut q = Query::query(hickory_proto::rr::Name::from_ascii(format!("{name}.")).unwrap(), t);
+        q.set_query_class(class);
+        let mut m = Message::new();
+        m.set_id(7).set_recursion_desired(true).add_query(q);
+        let s = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        s.send_to(&m.to_vec().unwrap(), listen).await.unwrap();
+        let mut b = [0; 4096];
+        let r = tokio::time::timeout(Duration::from_secs(20), s.recv(&mut b)).await.unwrap().unwrap();
+        Message::from_vec(&b[..r]).unwrap()
+    };
+    let addr = |name: Name| async move {
+        let r = ask(name, DNSClass::IN, RecordType::A).await;
+        match r.response_code() {
+            ResponseCode::NoError => r.answers()[0].data().to_string(),
+            e => e.to_string(),
+        }
+    };
+    // Names nobody asked before travel to the evaluators together; each must
+    // still get its own answer.
+    for round in 0..2 {
+        let all = futures_util::future::join_all((0..80).map(|i| addr(host(i)))).await;
+        for (i, got) in all.iter().enumerate() {
+            let want = if i < 60 { format!("192.0.2.{i}") } else { ResponseCode::NXDomain.to_string() };
+            assert_eq!(*got, want, "h{i} in round {round}");
+        }
+    }
+    let stats = front.stats();
+    assert!(stats.starts_with("hits=80 misses=80 failures=0"), "{stats}");
+    let r = ask(host(70), DNSClass::IN, RecordType::A).await;
+    assert_eq!(r.name_servers().len(), 1, "no SOA, so nobody may cache the absence");
+    let r = ask(n("scopes.ordns"), DNSClass::CH, RecordType::TXT).await;
+    assert_eq!(r.answers()[0].data().to_string(), "example.");
+
+    // TTLs are 300 s, but what changed is forgotten at once.
+    z.publish(&c, &host(1), a(201), DAY).await.unwrap();
+    z.publish(&c, &host(2), vec![], DAY).await.unwrap();
+    z.publish(&c, &host(70), a(202), DAY).await.unwrap();
+    lab.eventually("update", || async { addr(host(1)).await == "192.0.2.201" }).await;
+    lab.eventually("deletion", || async { addr(host(2)).await == ResponseCode::NXDomain.to_string() }).await;
+    lab.eventually("creation", || async { addr(host(70)).await == "192.0.2.202" }).await;
+    assert_eq!(addr(host(3)).await, "192.0.2.3");
+
+    let mut r: Registrar = read_json(&lab.path("registrar.json")).unwrap();
+    let ((g, sig), key) = (r.issued.remove(0).file.parse().unwrap(), r.key().unwrap());
+    c.revoke(&key, key.verifying_key().to_bytes(), &g, sig).await.unwrap();
+    let failure = ResponseCode::ServFail.to_string();
+    lab.eventually("revocation", || async { addr(host(3)).await == failure }).await;
+
+    // Cut off from the network, it stops answering, even from the cache.
+    assert_eq!(addr(n("nada.example")).await, ResponseCode::NXDomain.to_string());
+    for v in ["validator-0", "validator-1"] {
+        lab.stop(v).await;
+    }
+    lab.eventually("staleness", || async { addr(n("nada.example")).await == failure }).await;
+    serving.abort();
+}

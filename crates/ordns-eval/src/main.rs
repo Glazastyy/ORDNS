@@ -3,12 +3,13 @@
 //! wide-area conditions, losses and outages, propagation, dictionaries and
 //! what observers can link.
 //!
-//! `cargo run --release -p ordns-eval -- [latency|faults|propagation|privacy|all] [--samples N]`
+//! `cargo run --release -p ordns-eval -- [latency|faults|propagation|privacy|private-reads|all] [--samples N]`
 //!
 //! Prints Markdown. Publications use laboratory proofs, whose cost is nil:
 //! proving time is measured by `prove_bench` and `scripts/real-proof-e2e.sh`.
 
 mod dns;
+mod private_reads;
 mod stats;
 mod wan;
 
@@ -18,7 +19,7 @@ use ordns_core::manifest::Params;
 use ordns_core::name::Name;
 use ordns_core::publish::Change;
 use ordns_core::types::*;
-use ordns_node::client::{Answer, Client, Options};
+use ordns_node::client::{Answer, Client, Options, Privacy};
 use ordns_node::config::*;
 use ordns_node::devnet::{self, Plan, Running};
 use ordns_node::net::Peer;
@@ -371,10 +372,12 @@ async fn prepare(port: u16) -> Result<Prepared> {
 
 async fn latency(n: usize) -> Result<()> {
     let Prepared { net, names, baseline, fresh } = prepare(31_000).await?;
-    let (plain, obl, pir) = (
+    let private = |privacy| Options { privacy, ..Options::default() };
+    let (plain, obl, pir, he) = (
         Options::default(),
         Options { oblivious: true, ..Options::default() },
-        Options { privacy: ordns_node::client::Privacy::TwoServer, ..Options::default() },
+        private(Privacy::TwoServer),
+        private(Privacy::Homomorphic),
     );
     // Groups of a few series: interference stays small, and equal for all.
     let o = |t, opt: &Options, k| ordns_series(&net, &names, k, t, opt.clone(), 0);
@@ -385,6 +388,9 @@ async fn latency(n: usize) -> Result<()> {
     let (h, i, j) =
         tokio::try_join!(o(Temp::Cold, &obl, n), o(Temp::NewName, &obl, n), o(Temp::Material, &plain, n))?;
     let (k, l) = tokio::try_join!(o(Temp::Cold, &pir, n / 2), o(Temp::NewName, &pir, n / 2))?;
+    // One after the other: each read occupies several cores.
+    let r = o(Temp::Cold, &he, n / 2).await?;
+    let s = o(Temp::NewName, &he, n / 2).await?;
     let (m, p, q) =
         tokio::try_join!(o(Temp::Cached, &plain, n), d(Temp::Cached, false), d(Temp::Cached, true))?;
     println!("\n### Latência\n");
@@ -394,12 +400,14 @@ async fn latency(n: usize) -> Result<()> {
         ("DoH + DNSSEC, a frio", &c),
         ("ORDNS, a frio", &a),
         ("ORDNS oblíquo, a frio", &h),
-        ("ORDNS privado (PIR), a frio", &k),
+        ("ORDNS privado, dois servidores, a frio", &k),
+        ("ORDNS privado, homomórfico, a frio", &r),
         ("DNSSEC/UDP, nome novo", &f),
         ("DoH + DNSSEC, nome novo", &g),
         ("ORDNS, nome novo", &e),
         ("ORDNS oblíquo, nome novo", &i),
-        ("ORDNS privado (PIR), nome novo", &l),
+        ("ORDNS privado, dois servidores, nome novo", &l),
+        ("ORDNS privado, homomórfico, nome novo", &s),
         ("ORDNS, índice em cache", &j),
         ("DNSSEC/UDP, resposta em cache", &p),
         ("DoH + DNSSEC, resposta em cache", &q),
@@ -721,6 +729,9 @@ async fn main() -> Result<()> {
     }
     if matches!(what, "privacy" | "all") {
         privacy().await?;
+    }
+    if matches!(what, "private-reads" | "all") {
+        private_reads::run()?;
     }
     eprintln!("done in {} s", now() - t);
     Ok(())

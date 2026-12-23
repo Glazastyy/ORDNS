@@ -108,9 +108,10 @@ pub fn snippet(server: Server, bridge: SocketAddr, scopes: &[Name]) -> String {
             format!("// inside options {{ }}:\n//     validate-except {{{list} }};\n{zones}")
         }
         Server::Powerdns => {
-            let zones = each(&|s| format!("forward-zones+={s}={}\n", addr(bridge, ':')));
-            let nta = each(&|s| format!("-- addNTA(\"{s}\", \"verified by ORDNS\")\n"));
-            format!("{zones}# in lua-config-file, without the comment marks:\n{}", nta.replace("--", "#"))
+            let to = addr(bridge, ':');
+            let zones = each(&|s| format!("forward-zones+={s}={to}\n"));
+            let nta = each(&|s| format!("# addNTA(\"{s}\", \"verified by ORDNS\")\n"));
+            format!("{zones}# in the file named by lua-config-file, without the comment marks:\n{nta}")
         }
         Server::Knot => {
             let target = addr(bridge, '@');
@@ -122,7 +123,13 @@ pub fn snippet(server: Server, bridge: SocketAddr, scopes: &[Name]) -> String {
             )
         }
         Server::Dnsmasq => each(&|s| format!("server=/{s}/{ip}#{port}\n")),
-        Server::Coredns => each(&|s| format!("{s}:53 {{\n    forward . {}\n}}\n", addr(bridge, ':'))),
+        Server::Coredns => {
+            let to = addr(bridge, ':');
+            let zones = each(&|s| format!("{s}:53 {{\n    forward . {to}\n}}\n"));
+            format!(
+                "# With the plugin of plugins/coredns, `ordns {to}` in the block `.:53` is enough.\n{zones}"
+            )
+        }
         Server::Resolved => {
             let list = each(&|s| format!(" ~{s}"));
             format!("[Resolve]\nDNS={}\nDomains={}\n", addr(bridge, ':'), list.trim_start())

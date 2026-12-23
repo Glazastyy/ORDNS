@@ -94,6 +94,48 @@ fn bad_partials_are_rejected() {
     assert!(keys[0].evaluate(&[0xff; 32]).is_err());
 }
 
+/// RFC 9497, A.1.2.3: one proof for two inputs.
+#[test]
+fn rfc9497_batch_vector() {
+    use ordns_core::batch::{finish, verify, BatchEval};
+    let pk: [u8; 32] = h("c803e2cc6b05fc15064549b5920659ca4a77b2cca6f04f6b357009335476ad4e");
+    let set =
+        EvaluatorSet { generation: 1, sharing_epoch: 0, threshold: 1, public_key: pk, share_keys: vec![pk] };
+    let blinding: Vec<Blinding> = [
+        (vec![0], "64d37aed22a27f5191de1c1d69fadb899d8862b58eb4220029e036ec4c1f6706"),
+        (vec![0x5a; 17], "222a5e897cf59db8145db8d16e597e8facb80ae7d4e26d9881aa6f61d645fc0e"),
+    ]
+    .into_iter()
+    .map(|(x, r)| {
+        let r = decode_scalar(&h(r)).unwrap();
+        let blinded = encode_point(&(hash_to_group(&x) * r));
+        Blinding { x, r, blinded }
+    })
+    .collect();
+    let points: Vec<_> = blinding.iter().map(|b| b.blinded).collect();
+    assert_eq!(points[0], h("863f330cc1a1259ed5a5998a23acfd37fb4351a793a5b3c090b642ddc439b945"));
+    assert_eq!(points[1], h("90a0145ea9da29254c3a56be4fe185465ebb3bf2a1801f7124bbbadac751e654"));
+    let e = BatchEval {
+        evaluator: 1,
+        generation: 1,
+        sharing_epoch: 0,
+        elements: vec![
+            h("aa8fa048764d5623868679402ff6108d2521884fa138cd7f9c7669a9a014267e"),
+            h("cc5ac221950a49ceaa73c8db41b82c20372a4c8d63e5dded2db920b7eee36a2a"),
+        ],
+        proof: Dleq {
+            c: h("cc203910175d786927eeb44ea847328047892ddf8590e723c37205cb74600b0a"),
+            s: h("5ab5337c8eb4ceae0494c2cf89529dcf94572ed267473d567aeed6ab873dee08"),
+        },
+    };
+    let out = finish(&set, &blinding, &[verify(&set, &points, &e).unwrap()]).unwrap();
+    let want = [
+        "b58cfbe118e0cb94d79b5fd6a6dafb98764dff49c14e1770b566e42402da1a7da4d8527693914139caee5bd03903af43a491351d23b430948dd50cde10d32b3c",
+        "8a9a2f3c7f085b65933594309041fc1898d42d0858e59f90814ae90571a6df60356f4610bf816f27afdd84f47719e480906d27ecd994985890e5f539e7ea74b6",
+    ];
+    assert_eq!(out.iter().map(hex::encode).collect::<Vec<_>>(), want);
+}
+
 /// Batches agree with single evaluations, and one bad element, evaluator or
 /// order spoils the whole answer.
 #[test]
