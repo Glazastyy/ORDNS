@@ -309,7 +309,15 @@ async fn run_with(
         #[cfg(test)]
         tamper,
     });
-    let endpoint = serve(seat.listen, &seat.identity, board.clone())?;
+    // A ceremony that has just ended may still be releasing the address.
+    let mut tries = 0;
+    let endpoint = loop {
+        match serve(seat.listen, &seat.identity, board.clone()) {
+            Err(_) if tries < 50 => tries += 1,
+            r => break r?,
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
     let r = Run { plan, board: board.clone(), caller: Caller::new()?, deadline: Instant::now() + patience };
     let out = rounds(&r, base.as_ref(), previous).await;
     // The others still need our confirmation or, if we gave up, what we have
@@ -392,10 +400,9 @@ mod tests {
     use curve25519_dalek::scalar::Scalar;
 
     fn free_port() -> SocketAddr {
-        // Below the ephemeral range, where any outgoing socket could take it.
         static NEXT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0);
         let i = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        ([127, 0, 0, 1], 12_900 + (std::process::id() % 20) as u16 * 1000 + i).into()
+        ([127, 0, 0, 1], crate::devnet::test_ports() + 1 + i).into()
     }
     fn setup(n: usize, t: u64) -> (Plan, Vec<Seat>) {
         let seats: Vec<Seat> = (0..n).map(|_| Seat::generate(free_port()).unwrap()).collect();

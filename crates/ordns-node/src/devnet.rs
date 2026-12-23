@@ -207,6 +207,15 @@ pub fn new_token_key() -> (String, String) {
     (hex::encode(wide), hex::encode(k.public()))
 }
 
+/// First of 1000 UDP ports that no other test process is using. They lie
+/// below the ephemeral range, where any outgoing socket could take them.
+#[doc(hidden)]
+pub fn test_ports() -> u16 {
+    static GUARD: std::sync::OnceLock<(u16, std::net::TcpListener)> = std::sync::OnceLock::new();
+    let take = |k: u16| Some((k, std::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], k))).ok()?));
+    GUARD.get_or_init(|| (12..32).find_map(|k| take(k * 1000)).expect("a free block of ports")).0
+}
+
 /// A running node. Dropping it does not stop it; see [`Running::stop`].
 pub struct Running {
     pub endpoint: quinn::Endpoint,

@@ -19,9 +19,7 @@ use std::sync::LazyLock;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-/// Distinct ranges, below the ephemeral ports, for test runs side by side.
-static PORT: LazyLock<AtomicU16> =
-    LazyLock::new(|| AtomicU16::new(12_000 + (std::process::id() % 20) as u16 * 1000));
+static PORT: LazyLock<AtomicU16> = LazyLock::new(|| AtomicU16::new(devnet::test_ports()));
 
 struct Lab {
     tmp: tempfile::TempDir,

@@ -89,27 +89,26 @@ pub fn serve(listen: SocketAddr, id: &Identity, service: Arc<dyn Service>) -> Re
     let accept = ep.clone();
     tokio::spawn(async move {
         let slots = Arc::new(Semaphore::new(MAX_CONNECTIONS));
+        // Nothing is ever sent: dropping `_open`, once the endpoint closes,
+        // is the signal.
+        let (_open, closing) = tokio::sync::watch::channel(());
         while let Some(inc) = accept.accept().await {
             let Ok(permit) = slots.clone().try_acquire_owned() else {
                 inc.refuse();
                 continue;
             };
-            let service = service.clone();
+            let (service, closing) = (service.clone(), closing.clone());
             tokio::spawn(async move {
                 let _permit = permit;
                 let Ok(conn) = inc.await else { return };
                 while let Ok((send, recv)) = conn.accept_bi().await {
                     let work = serve_stream(conn.remote_address(), send, recv, service.clone());
-                    let conn = conn.clone();
+                    let mut closing = closing.clone();
                     tokio::spawn(async move {
                         // Only our own shutdown cancels work in progress. It
-                        // must, as streams keep the socket open.
-                        let shutdown = async {
-                            if conn.closed().await != quinn::ConnectionError::LocallyClosed {
-                                std::future::pending::<()>().await;
-                            }
-                        };
-                        tokio::select! { _ = work => {}, _ = shutdown => {} }
+                        // must, as streams keep the socket open, even those
+                        // whose client has long left.
+                        tokio::select! { _ = work => {}, _ = closing.changed() => {} }
                     });
                 }
             });
@@ -272,8 +271,14 @@ mod tests {
         let addr = ep.local_addr().unwrap();
         let peer = Peer { addr, cert_sha256: id.fingerprint().unwrap() };
         let caller = Caller::new().unwrap();
-        let call = caller.call(&peer, &Request::Revocations {}, Duration::from_millis(500));
-        assert!(call.await.is_err());
+        // One client leaves before we do, the other stays connected.
+        let gone = Caller::new().unwrap();
+        for c in [&gone, &caller] {
+            let call = c.call(&peer, &Request::Revocations {}, Duration::from_millis(500));
+            assert!(call.await.is_err());
+        }
+        gone.endpoint.close(0u32.into(), b"");
+        gone.endpoint.wait_idle().await;
         ep.close(0u32.into(), b"");
         ep.wait_idle().await;
         drop(ep);
