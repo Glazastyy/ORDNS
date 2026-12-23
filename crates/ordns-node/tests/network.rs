@@ -11,6 +11,7 @@ use ordns_node::config::*;
 use ordns_node::devnet::{self, Plan, Running};
 use ordns_node::msg::*;
 use ordns_node::net::{serve, Caller, Identity, Peer, Service};
+use ordns_node::stub::{Front, FrontOptions};
 use ordns_node::zone::*;
 use std::net::{SocketAddr, UdpSocket};
 use std::path::PathBuf;
@@ -437,8 +438,8 @@ impl Service for Liar {
                 let n = columns[0].0.len();
                 columns[0].0[n / 2] ^= 1;
             }
-            (Lie::BadShare, Response::Evaluated { partial }) => {
-                partial.element = curve_point();
+            (Lie::BadShare, Response::Evaluated { batch }) => {
+                batch.elements[0] = curve_point();
             }
             (Lie::DropObject, Response::Partition { objects }) => objects.clear(),
             (Lie::DropPartitionEntry, Response::SnapshotIndex { index }) => {
@@ -611,7 +612,7 @@ async fn equivocation_halts_the_client() {
     let ep = serve(
         ([127, 0, 0, 1], 0).into(),
         &id,
-        Arc::new(Fixed(Response::Root { checkpoint: twin, manifest })),
+        Arc::new(Fixed(Response::Root { checkpoint: twin, manifest, extends: None })),
     )
     .unwrap();
     let mut dir = lab.dir.clone();
@@ -640,8 +641,10 @@ async fn stub_speaks_dns_and_never_downgrades() {
     legacy.set_read_timeout(Some(Duration::from_millis(500))).unwrap();
     let port = PORT.fetch_add(40, Ordering::Relaxed);
     let listen: SocketAddr = ([127, 0, 0, 1], port).into();
-    let stub =
-        Arc::new(ordns_node::stub::Stub { client: lab.client(), legacy: Some(legacy.local_addr().unwrap()) });
+    let stub = Arc::new(Front::new(
+        lab.client(),
+        FrontOptions { legacy: Some(legacy.local_addr().unwrap()), ..FrontOptions::default() },
+    ));
     assert!(stub.clone().serve(([0, 0, 0, 0], port).into()).await.is_err(), "must refuse non-loopback");
     tokio::spawn(stub.serve(listen));
     tokio::time::sleep(Duration::from_millis(300)).await;

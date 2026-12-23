@@ -310,6 +310,21 @@ impl<V: Clone> Smt<V> {
 }
 
 impl<V: Clone> Smt<V> {
+    /// Digest stored under `key`.
+    pub fn digest(&self, key: &Hash) -> Option<&Hash> {
+        let (mut n, mut d) = (&self.root, 0);
+        loop {
+            match &**n {
+                Node::Empty => return None,
+                Node::Leaf { key: k, digest, .. } => return (k == key).then_some(digest),
+                Node::Branch { l, r, .. } => {
+                    n = if bit(key, d) { r } else { l };
+                    d += 1;
+                }
+            }
+        }
+    }
+
     /// Roots of the `2^k` subtrees at depth `k`, from left to right.
     pub fn cut(&self, k: usize) -> Vec<Hash> {
         let mut out = vec![self.empties[256 - k]; 1 << k];

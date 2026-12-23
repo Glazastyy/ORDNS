@@ -14,9 +14,18 @@ jobs:
       - run: rustup update stable && rustup default stable && rustup component add clippy rustfmt
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      # Test networks listen below the usual ephemeral range; runners may widen
-      # it, and then any outgoing socket can take the port of a stopped node.
-      - run: |
-          cat /proc/sys/net/ipv4/ip_local_port_range
-          sudo sysctl -w net.ipv4.ip_local_port_range="32768 60999"
       - run: cargo test --workspace --locked
+  coredns:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: plugins/coredns
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: plugins/coredns/go.mod
+          cache-dependency-path: plugins/coredns/go.sum
+      - run: test -z "$(gofmt -l .)" && go vet ./...
+      - run: go test -race ./...

@@ -117,6 +117,27 @@ pub fn serve(listen: SocketAddr, id: &Identity, service: Arc<dyn Service>) -> Re
     Ok(ep)
 }
 
+/// Closes an endpoint and frees its address.
+///
+/// Quinn keeps the socket until the last connection is gone, and one kind
+/// lingers: if the first packet that the server sees of a connection already
+/// closes it (its client gave up while we were starting), quinn-proto 0.11
+/// does not set the timer that ends it, and only the idle timeout does. So
+/// after a moment for farewells, whatever is left moves to another socket.
+pub async fn shutdown(ep: Endpoint) {
+    ep.close(0u32.into(), b"shutdown");
+    if tokio::time::timeout(Duration::from_secs(1), ep.wait_idle()).await.is_ok() {
+        return;
+    }
+    // Twice, because the endpoint goes on listening to the previous socket.
+    for _ in 0..2 {
+        let r = std::net::UdpSocket::bind((std::net::Ipv4Addr::LOCALHOST, 0)).and_then(|s| ep.rebind(s));
+        if let Err(e) = r {
+            tracing::debug!("address not released early: {e}");
+        }
+    }
+}
+
 async fn serve_stream(
     from: SocketAddr,
     mut send: quinn::SendStream,
@@ -279,9 +300,11 @@ mod tests {
         }
         gone.endpoint.close(0u32.into(), b"");
         gone.endpoint.wait_idle().await;
-        ep.close(0u32.into(), b"");
-        ep.wait_idle().await;
-        drop(ep);
+        shutdown(ep).await;
+        released(addr).await;
+    }
+
+    async fn released(addr: SocketAddr) {
         for _ in 0..20 {
             if std::net::UdpSocket::bind(addr).is_ok() {
                 return;
@@ -289,5 +312,30 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
         panic!("address still in use");
+    }
+
+    /// The same if all that a client ever said to us is that it gave up.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn closing_releases_the_port_after_an_aborted_handshake() {
+        let id = Identity::generate().unwrap();
+        let ep = serve(([127, 0, 0, 1], 0).into(), &id, Arc::new(Stuck)).unwrap();
+        let addr = ep.local_addr().unwrap();
+        // Between the two, losing the first packets.
+        let path = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let peer = Peer { addr: path.local_addr().unwrap(), cert_sha256: id.fingerprint().unwrap() };
+        let caller = Caller::new().unwrap();
+        let mut b = [0; 2048];
+        tokio::select! {
+            _ = caller.connect(&peer) => panic!("nobody answered"),
+            r = path.recv_from(&mut b) => r.unwrap(),
+        };
+        caller.endpoint.close(0u32.into(), b"");
+        let (n, _) = path.recv_from(&mut b).await.unwrap();
+        path.send_to(&b[..n], addr).await.unwrap();
+        while ep.stats().accepted_handshakes == 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        shutdown(ep).await;
+        released(addr).await;
     }
 }

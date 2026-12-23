@@ -226,12 +226,11 @@ pub struct Running {
 
 impl Running {
     pub async fn stop(self) {
-        self.endpoint.close(0u32.into(), b"shutdown");
         for t in self.tasks {
             t.abort();
             let _ = t.await;
         }
-        let _ = tokio::time::timeout(Duration::from_secs(1), self.endpoint.wait_idle()).await;
+        crate::net::shutdown(self.endpoint).await;
     }
 }
 

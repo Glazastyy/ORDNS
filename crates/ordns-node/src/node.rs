@@ -20,6 +20,7 @@ use ordns_core::{Error, Result};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::net::SocketAddr;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::{mpsc, watch, Notify, Semaphore};
@@ -59,6 +60,9 @@ pub struct Node {
     transition: Mutex<()>,
     mempool: Mutex<BTreeMap<u64, (Hash, Tx)>>,
     height: watch::Sender<u64>,
+    /// Counts changes to anything answers rest on, see [`Node::pulse`].
+    version: AtomicU64,
+    fresh_until: AtomicU64,
     caller: Caller,
     /// Limits concurrent linear-cost requests (PIR and snapshots).
     heavy: Semaphore,
@@ -102,6 +106,14 @@ pub struct Validator {
     outbox: Vec<Arc<Semaphore>>,
 }
 
+fn fresh_until(s: &State) -> u64 {
+    if s.height() == 0 {
+        0
+    } else {
+        s.tip.body.commit_time + s.manifest.params.freshness
+    }
+}
+
 impl Node {
     pub fn open(
         db: &Path,
@@ -134,6 +146,8 @@ impl Node {
             store,
             verifier,
             height: watch::channel(state.height()).0,
+            version: AtomicU64::new(1),
+            fresh_until: AtomicU64::new(fresh_until(&state)),
             inner: RwLock::new(Inner {
                 history: VecDeque::from([state.clone()]),
                 state,
@@ -156,6 +170,35 @@ impl Node {
 
     pub fn state(&self) -> State {
         self.inner.read().unwrap().state.clone()
+    }
+
+    /// Cheap summary for caches: a number that changes whenever records,
+    /// revocations or configuration do, and until when (in seconds) the
+    /// state is recent enough to answer from.
+    pub fn pulse(&self) -> (u64, u64) {
+        (self.version.load(Ordering::Acquire), self.fresh_until.load(Ordering::Acquire))
+    }
+
+    /// Call after replacing the state `old`.
+    fn beat(&self, old: &State, new: &State) {
+        let key = |s: &State| (s.records.root(), s.revoked.root(), s.manifest.sequence);
+        if key(old) != key(new) {
+            self.version.fetch_add(1, Ordering::AcqRel);
+        }
+        self.fresh_until.store(fresh_until(new), Ordering::Release);
+    }
+
+    /// The current state, provided it is recent enough to answer from.
+    pub fn fresh(&self) -> Result<State> {
+        let s = self.state();
+        if s.height() == 0 {
+            return Err(Error::Unavailable("no finalized height yet".into()));
+        }
+        let age = now().saturating_sub(s.tip.body.commit_time);
+        if age > s.manifest.params.freshness {
+            return Err(Error::StaleCheckpoint(format!("the local replica is {age} s behind")));
+        }
+        Ok(s)
     }
 
     fn state_at(&self, height: u64) -> Result<State> {
@@ -182,8 +225,9 @@ impl Node {
         if i.history.len() > HISTORY {
             i.history.pop_front();
         }
-        i.state = next.clone();
+        let old = std::mem::replace(&mut i.state, next.clone());
         drop(i);
+        self.beat(&old, &next);
         // Whatever the new state invalidated leaves the pool; submitters
         // waiting on it find out why by checking again.
         let t = now();
@@ -215,7 +259,7 @@ impl Node {
                     checkpoint: s.tip,
                 }
             }
-            Request::Root { network_id, height } => {
+            Request::Root { network_id, height, since } => {
                 if network_id != s.manifest.network_id {
                     return Err(Error::Malformed("wrong network".into()));
                 }
@@ -230,7 +274,9 @@ impl Node {
                 let i = self.inner.read().unwrap();
                 let id = checkpoint.body.configuration_id;
                 let m = i.manifests.iter().rev().find(|m| m.manifest.digest() == id);
+                let to = checkpoint.height();
                 Response::Root {
+                    extends: since.filter(|f| *f < to).and_then(|f| i.log.consistency(f, to).ok()),
                     manifest: m.ok_or(Error::Unavailable("manifest".into()))?.clone(),
                     checkpoint,
                 }
@@ -471,7 +517,7 @@ impl Node {
         tokio::spawn(async move {
             let _permit = permit;
             let network_id = node.state().manifest.network_id.clone();
-            let req = Request::Root { network_id, height: None };
+            let req = Request::Root { network_id, height: None, since: None };
             if node.caller.call(&p, &req, Duration::from_secs(3)).await.is_ok() {
                 debug!(peer = %p.addr, "peer discovered");
                 node.table.lock().unwrap().learned.insert(p, 0);
@@ -510,7 +556,7 @@ impl Node {
 
     async fn sync_from(&self, peer: &Peer) -> anyhow::Result<()> {
         let s = self.state();
-        let root = Request::Root { network_id: s.manifest.network_id.clone(), height: None };
+        let root = Request::Root { network_id: s.manifest.network_id.clone(), height: None, since: None };
         let Response::Root { checkpoint, .. } = self.caller.call(peer, &root, CALL).await? else {
             bail!("unexpected response");
         };
@@ -550,7 +596,7 @@ impl Node {
     pub async fn bootstrap(&self, peers: &[Peer]) -> anyhow::Result<()> {
         let network_id = self.state().manifest.network_id.clone();
         let heights = peers.iter().take(16).map(|p| {
-            let req = Request::Root { network_id: network_id.clone(), height: None };
+            let req = Request::Root { network_id: network_id.clone(), height: None, since: None };
             async move {
                 match self.caller.call(p, &req, Duration::from_secs(3)).await {
                     Ok(Response::Root { checkpoint, .. }) => Some((checkpoint.height(), p)),
@@ -666,6 +712,7 @@ impl Node {
         }
         self.store.install(&state, &log, &chain)?;
         let height = state.height();
+        let (old, new) = (self.state(), state.clone());
         *self.inner.write().unwrap() = Inner {
             history: VecDeque::from([state.clone()]),
             state,
@@ -673,6 +720,7 @@ impl Node {
             manifests: chain,
             committed: HashMap::new(),
         };
+        self.beat(&old, &new);
         self.height.send_replace(height);
         info!(height, "snapshot verified and installed");
         Ok(())

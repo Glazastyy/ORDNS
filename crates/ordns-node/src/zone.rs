@@ -6,13 +6,17 @@ use crate::msg::Receipt;
 use crate::node::now;
 use anyhow::{bail, Context, Result};
 use ed25519_dalek::SigningKey;
+use futures_util::StreamExt;
 use ordns_core::cbor::Cbor;
 use ordns_core::name::Name;
 use ordns_core::publish::*;
 use ordns_core::types::*;
+use ordns_core::Error;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+use tracing::warn;
 
 /// Sent from the holder to the authority, over a protected channel.
 #[derive(Serialize, Deserialize)]
@@ -104,6 +108,9 @@ pub struct ZoneFile {
     pub quota_next: u64,
     /// Name to hexadecimal CBOR of its rrsets.
     pub inventory: BTreeMap<String, String>,
+    /// When the published version of each name expires.
+    #[serde(default)]
+    pub expiry: BTreeMap<String, u64>,
 }
 
 pub struct Zone {
@@ -129,6 +136,7 @@ impl Zone {
             quota_epoch: 0,
             quota_next: 0,
             inventory: BTreeMap::new(),
+            expiry: BTreeMap::new(),
         };
         let z = Zone { path: path.into(), file };
         z.save()?;
@@ -183,38 +191,93 @@ impl Zone {
         rrsets: Vec<RRset>,
         lease: u64,
     ) -> Result<Receipt> {
+        let mut r = self.publish_many(c, vec![(name.clone(), rrsets)], lease, 1).await?;
+        Ok(r.pop().expect("one receipt"))
+    }
+
+    /// Publishes many names, `parallel` at a time. After a failure of
+    /// the network the rest is not attempted; the inventory tells what was done.
+    pub async fn publish_many(
+        &mut self,
+        c: &Client,
+        changes: Vec<(Name, Vec<RRset>)>,
+        lease: u64,
+        parallel: usize,
+    ) -> Result<Vec<Receipt>> {
+        if changes.is_empty() {
+            return Ok(vec![]);
+        }
         let cred = self.credential()?;
         let (cp, m) = c.status().await?;
         let today = now() / DAY;
         if self.file.quota_epoch != today {
             (self.file.quota_epoch, self.file.quota_next) = (today, 0);
         }
-        let quota_index = self.file.quota_next;
-        if quota_index >= cred.grant.operation_quota {
-            bail!("the daily quota of {} operations is spent", cred.grant.operation_quota);
+        let first = self.file.quota_next;
+        let (left, quota) = (cred.grant.operation_quota.saturating_sub(first), cred.grant.operation_quota);
+        if left < changes.len() as u64 {
+            if left == 0 {
+                bail!("the daily quota of {quota} operations is spent");
+            }
+            bail!("{} operations needed, but only {left} of the daily quota of {quota} left", changes.len());
         }
-        // Reserve the unit first: after a crash it must not be reused.
-        self.file.quota_next += 1;
+        // Reserve the units first: after a crash they must not be reused.
+        self.file.quota_next += changes.len() as u64;
         self.save()?;
-        let lease = lease.min(m.params.max_lease);
-        let base = cp.body.commit_time;
-        let receipt = c
-            .publish(&cred, |_| Change {
+        let expires_at = (cp.body.commit_time + lease.min(m.params.max_lease)).min(cred.grant.not_after);
+        let cred = &cred;
+        let work = changes.into_iter().zip(first..).map(|((name, rrsets), quota_index)| async move {
+            let change = |_| Change {
                 name: name.clone(),
                 rrsets: rrsets.clone(),
-                expires_at: (base + lease).min(cred.grant.not_after),
+                expires_at,
                 quota_epoch: today,
                 quota_index,
                 min_class: 0,
-            })
-            .await?;
-        if rrsets.is_empty() {
-            self.file.inventory.remove(&name.to_string());
-        } else {
-            self.file.inventory.insert(name.to_string(), hex::encode(rrsets.to_cbor()));
+            };
+            let r = c.publish(cred, change).await.with_context(|| format!("publishing {name}"));
+            (name.clone(), rrsets.clone(), r)
+        });
+        let mut work = futures_util::stream::iter(work).buffer_unordered(parallel.max(1));
+        let (mut receipts, mut failure, mut saved) = (vec![], None, Instant::now());
+        while let Some((name, rrsets, r)) = work.next().await {
+            let name = name.to_string();
+            match r {
+                Ok(r) if rrsets.is_empty() => {
+                    self.file.inventory.remove(&name);
+                    self.file.expiry.remove(&name);
+                    receipts.push(r);
+                }
+                Ok(r) => {
+                    self.file.inventory.insert(name.clone(), hex::encode(rrsets.to_cbor()));
+                    self.file.expiry.insert(name, expires_at);
+                    receipts.push(r);
+                }
+                // What the profile cannot hold says nothing about the rest.
+                Err(e) if matches!(e.downcast_ref(), Some(Error::Malformed(_))) => {
+                    warn!("{e:#}");
+                    failure.get_or_insert(e);
+                }
+                Err(e) => {
+                    failure = Some(e);
+                    break;
+                }
+            }
+            if saved.elapsed() > Duration::from_secs(1) {
+                self.save()?;
+                saved = Instant::now();
+            }
         }
         self.save()?;
-        Ok(receipt)
+        match failure {
+            Some(e) => Err(e),
+            None => Ok(receipts),
+        }
+    }
+
+    /// When the published version of `name` expires; zero if unknown.
+    pub fn expiry(&self, name: &Name) -> u64 {
+        self.file.expiry.get(&name.to_string()).copied().unwrap_or(0)
     }
 
     pub fn inventory(&self) -> Result<Vec<(Name, Vec<RRset>)>> {

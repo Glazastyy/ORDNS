@@ -16,6 +16,7 @@ path = "src/main.rs"
 [dependencies]
 ordns-core = { workspace = true }
 ordns-zkp = { workspace = true }
+ahash = "0.8"
 aes-gcm-siv = "0.11"
 anyhow = "1"
 argon2 = "0.5"
@@ -27,7 +28,7 @@ fhe-traits = "0.1.1"
 fhe-util = "0.1.1"
 futures-util = { version = "0.3", default-features = false, features = ["std", "async-await"] }
 hex = { workspace = true }
-hickory-proto = { version = "0.25", default-features = false, features = ["std"] }
+hickory-proto = { version = "0.25", default-features = false, features = ["std", "dnssec-ring"] }
 ohttp = { version = "0.7", default-features = false, features = ["client", "server", "rust-hpke"] }
 quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
 rand = "0.9"
@@ -37,6 +38,7 @@ redb = "2"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+socket2 = "0.6"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal", "io-util"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }

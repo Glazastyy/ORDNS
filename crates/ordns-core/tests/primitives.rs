@@ -94,6 +94,51 @@ fn bad_partials_are_rejected() {
     assert!(keys[0].evaluate(&[0xff; 32]).is_err());
 }
 
+/// Batches agree with single evaluations, and one bad element, evaluator or
+/// order spoils the whole answer.
+#[test]
+fn batched_evaluation() {
+    use ordns_core::batch::{evaluate, finish, verify};
+    let (set, keys) = run_local(&session(0), None).unwrap();
+    let blind = |n: usize| (0..n).map(|i| Blinding::new(vec![i as u8])).collect::<Vec<_>>();
+    let points = |b: &[Blinding]| b.iter().map(|b| b.blinded).collect::<Vec<_>>();
+    for n in [1, 2, 64] {
+        let b = blind(n);
+        let p = points(&b);
+        let run = |who: &[usize]| -> Vec<_> {
+            who.iter().map(|&i| verify(&set, &p, &evaluate(&keys[i], &p).unwrap()).unwrap()).collect()
+        };
+        let out = finish(&set, &b, &run(&[6, 1, 4, 2])).unwrap();
+        for (i, b) in b.iter().enumerate() {
+            let parts: Vec<_> = keys[..4].iter().map(|k| k.evaluate(&b.blinded).unwrap()).collect();
+            let e = combine(&set, &b.blinded, &parts).unwrap();
+            assert_eq!(out[i], finalize(&b.x, &b.r, &e));
+        }
+        assert!(finish(&set, &b, &run(&[6, 1, 4])).is_err());
+        assert!(finish(&set, &b, &run(&[6, 1, 4, 1])).is_err());
+    }
+    // One is the RFC's single evaluation, in both directions.
+    let one = Blinding::new(b"x".to_vec());
+    let p = evaluate(&keys[2], &[one.blinded]).unwrap().single().unwrap();
+    verify_partial(&set, &one.blinded, &p).unwrap();
+
+    let p = points(&blind(3));
+    let good = evaluate(&keys[0], &p).unwrap();
+    let bad = |f: &dyn Fn(&mut ordns_core::batch::BatchEval)| {
+        let mut e = good.clone();
+        f(&mut e);
+        assert!(verify(&set, &p, &e).is_err());
+    };
+    bad(&|e| e.elements.swap(0, 1));
+    bad(&|e| e.elements[2] = one.blinded);
+    bad(&|e| e.evaluator = 2);
+    bad(&|e| e.generation += 1);
+    bad(&|e| e.elements.truncate(2));
+    bad(&|e| e.proof.s[0] ^= 1);
+    assert!(evaluate(&keys[0], &[]).is_err());
+    assert!(evaluate(&keys[0], &points(&blind(65))).is_err());
+}
+
 /// The batched check used in the proof must be exactly as strict as the
 /// one-by-one verification of RFC 9497.
 #[test]

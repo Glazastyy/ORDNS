@@ -94,6 +94,7 @@ dependencies = [
  "cfg-if",
  "getrandom 0.4.4",
  "once_cell",
+ "serde",
  "version_check",
  "zerocopy",
 ]
@@ -2947,6 +2948,7 @@ name = "ordns-node"
 version = "0.1.0"
 dependencies = [
  "aes-gcm-siv",
+ "ahash",
  "anyhow",
  "argon2",
  "async-trait",
@@ -2970,6 +2972,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "socket2",
  "tempfile",
  "tokio",
  "tracing",

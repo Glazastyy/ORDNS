@@ -6,14 +6,16 @@ use ordns_core::manifest::{Manifest, Params, PreviousGeneration};
 use ordns_core::name::Name;
 use ordns_core::tvoprf::EvaluatorSet;
 use ordns_core::types::*;
+use ordns_node::bridge;
 use ordns_node::ceremony::{self, Participant, Seat};
 use ordns_node::client::{Answer, Cache, Client, Options, Privacy};
 use ordns_node::config::*;
 use ordns_node::devnet::{self, Plan};
+use ordns_node::import;
 use ordns_node::msg::Receipt;
 use ordns_node::node::now;
 use ordns_node::setup::*;
-use ordns_node::stub::Stub;
+use ordns_node::stub::{Front, FrontOptions};
 use ordns_node::zone::*;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -62,23 +64,56 @@ struct Net {
 
 impl Net {
     fn client(&self) -> Result<Client> {
-        let state = self.state.clone().unwrap_or_else(|| self.directory.with_file_name("client-state.cbor"));
-        Client::new(
-            read_json(&self.directory)?,
-            Options {
-                oblivious: self.oblivious,
-                privacy: self.private,
-                insecure_lab_proofs: self.insecure_lab_proofs,
-                cache: (!self.no_cache).then(|| Cache {
-                    file: state.with_extension("cache"),
-                    key: self.cache_key.clone().unwrap_or_else(|| state.with_extension("key")),
-                }),
-                state_file: Some(state),
-                fresh: self.fresh,
-                max_delay: Duration::from_secs(self.max_delay),
-            },
-        )
+        Client::new(read_json(&self.directory)?, self.options())
     }
+    fn options(&self) -> Options {
+        let state = self.state.clone().unwrap_or_else(|| self.directory.with_file_name("client-state.cbor"));
+        Options {
+            oblivious: self.oblivious,
+            privacy: self.private,
+            insecure_lab_proofs: self.insecure_lab_proofs,
+            cache: (!self.no_cache).then(|| Cache {
+                file: state.with_extension("cache"),
+                key: self.cache_key.clone().unwrap_or_else(|| state.with_extension("key")),
+            }),
+            state_file: Some(state),
+            names: 0,
+            fresh: self.fresh,
+            max_delay: Duration::from_secs(self.max_delay),
+        }
+    }
+}
+
+#[derive(Args)]
+struct Bridge {
+    #[arg(long, default_value = "127.0.0.1:5300")]
+    listen: SocketAddr,
+    /// Database of the replica; built up from the network if missing.
+    #[arg(long, default_value = "bridge.redb")]
+    db: PathBuf,
+    /// Serve on an address other hosts can reach. Between them and here,
+    /// DNS is as unprotected as ever: keep it to a trusted network.
+    #[arg(long)]
+    public: bool,
+    /// Answers kept ready to send.
+    #[arg(long, default_value_t = 1_000_000)]
+    answers: usize,
+    /// Names whose evaluation is remembered, for good.
+    #[arg(long, default_value_t = 1_000_000)]
+    names: usize,
+    /// Threads for UDP; zero means one per processor.
+    #[arg(long, default_value_t = 0)]
+    workers: usize,
+    #[arg(long, default_value_t = 3600)]
+    max_ttl: u32,
+    /// Name servers to announce, if the parent zone delegates to bridges.
+    #[arg(long, value_parser = |s: &str| Name::parse(s).map_err(|e| e.to_string()))]
+    ns: Vec<Name>,
+    /// Resolver for names outside the migrated scopes. Off by default.
+    #[arg(long)]
+    legacy: Option<SocketAddr>,
+    #[command(flatten)]
+    net: Net,
 }
 
 #[derive(Subcommand)]
@@ -151,6 +186,19 @@ enum Cmd {
         /// Resolver for names outside the migrated scopes. Off by default.
         #[arg(long)]
         legacy: Option<SocketAddr>,
+        #[command(flatten)]
+        net: Net,
+    },
+    /// Serve conventional DNS to existing resolvers, from a replica of the
+    /// state kept in this process. See docs/adocao.md.
+    Bridge(Bridge),
+    /// Print the configuration that makes an existing DNS server hand the
+    /// migrated scopes to a bridge.
+    Connect {
+        server: bridge::Server,
+        /// Address of the bridge.
+        #[arg(long, default_value = "127.0.0.1:5300")]
+        bridge: SocketAddr,
         #[command(flatten)]
         net: Net,
     },
@@ -283,6 +331,9 @@ enum ZoneCmd {
         #[command(flatten)]
         net: Net,
     },
+    /// Publish a zone from the server that is authoritative for it today, by
+    /// zone transfer. Editing goes on there, as before.
+    Sync(Sync),
     /// Republish the whole inventory: renews leases, and migrates it after a
     /// key generation change or a new grant.
     Renew {
@@ -292,6 +343,41 @@ enum ZoneCmd {
     },
     /// List the local inventory.
     List { file: PathBuf },
+}
+
+#[derive(Args)]
+struct Sync {
+    file: PathBuf,
+    /// The authoritative server. It must allow transfers to this host.
+    #[arg(long)]
+    from: SocketAddr,
+    /// File with the transfer key, `[algorithm:]name:base64`. Without one,
+    /// whoever controls the path to the server controls the zone.
+    #[arg(long)]
+    tsig: Option<PathBuf>,
+    /// Keep following the server, looking for changes every so many seconds.
+    #[arg(long)]
+    every: Option<u64>,
+    /// Address to receive NOTIFY on, to follow changes at once.
+    #[arg(long, requires = "every")]
+    notify: Option<SocketAddr>,
+    /// Publications under way at once. Each real proof takes minutes on all
+    /// processors: leave it at one unless the proofs are laboratory ones.
+    #[arg(long, default_value_t = 1)]
+    parallel: usize,
+    /// Publish even if some records have no equivalent here.
+    #[arg(long)]
+    partial: bool,
+    /// Accept a transfer without most of the names published so far.
+    #[arg(long)]
+    allow_shrink: bool,
+    /// Only say what would be done.
+    #[arg(long)]
+    dry_run: bool,
+    #[arg(long, default_value_t = 7)]
+    lease_days: u64,
+    #[command(flatten)]
+    net: Net,
 }
 
 #[derive(Subcommand)]
@@ -657,6 +743,29 @@ async fn zone(cmd: ZoneCmd) -> Result<()> {
             let r = Zone::load(&file)?.publish(&net.client()?, &name, vec![], 7 * DAY).await?;
             finalized(&format!("{name} deleted"), &r, t);
         }
+        ZoneCmd::Sync(s) => {
+            let key = s.tsig.map(|p| std::fs::read_to_string(&p).with_context(|| p.display().to_string()));
+            let o = import::SyncOptions {
+                server: s.from,
+                key: key.transpose()?.map(|k| k.parse()).transpose()?,
+                partial: s.partial,
+                shrink: s.allow_shrink,
+                dry_run: s.dry_run,
+                parallel: s.parallel,
+                lease: s.lease_days * DAY,
+            };
+            let (mut z, client) = (Zone::load(&s.file)?, s.net.client()?);
+            match s.every.filter(|_| !s.dry_run) {
+                Some(t) => {
+                    let every = Duration::from_secs(t.max(1));
+                    import::follow(&mut z, &client, &o, every, s.notify).await?;
+                }
+                None => {
+                    let serial = import::sync(&mut z, &client, &o).await?;
+                    println!("{}: {} names, serial {serial}", z.file.apex, z.file.inventory.len());
+                }
+            }
+        }
         ZoneCmd::Renew { file, net } => {
             let (mut z, client) = (Zone::load(&file)?, net.client()?);
             // In random order: the sequence would otherwise link the objects
@@ -834,7 +943,26 @@ async fn main() -> Result<()> {
             );
         }
         Cmd::Stub { listen, legacy, net } => {
-            Arc::new(Stub { client: net.client()?, legacy }).serve(listen).await?;
+            Arc::new(Front::new(net.client()?, FrontOptions { legacy, ..FrontOptions::default() }))
+                .serve(listen)
+                .await?;
+        }
+        Cmd::Bridge(b) => {
+            let front = FrontOptions {
+                legacy: b.legacy,
+                public: b.public,
+                answers: b.answers,
+                workers: b.workers,
+                max_ttl: b.max_ttl,
+                ns: b.ns,
+            };
+            let dir = read_json(&b.net.directory)?;
+            let opts = Options { names: b.names, ..b.net.options() };
+            bridge::Bridge::open(dir, &b.db, opts, front)?.serve(b.listen).await?;
+        }
+        Cmd::Connect { server, bridge, net } => {
+            let (_, m) = net.client()?.status().await?;
+            print!("{}", bridge::snippet(server, bridge, &m.migrated_scopes));
         }
         Cmd::Status { net } => {
             let client = Arc::new(net.client()?);

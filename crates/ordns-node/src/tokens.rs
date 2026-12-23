@@ -18,7 +18,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 /// Tokens issued per request at most.
-pub const MAX_BATCH: usize = 64;
+pub use ordns_core::batch::MAX_BATCH;
 /// Tokens of the previous day remain spendable this long after midnight UTC.
 const GRACE: u64 = 3600;
 

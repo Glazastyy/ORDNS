@@ -3,6 +3,7 @@
 
 use crate::consensus::Msg;
 use crate::net::Peer;
+use ordns_core::batch::BatchEval;
 use ordns_core::cbor::{Bytes, Cbor, Reader, Writer};
 use ordns_core::manifest::*;
 use ordns_core::smt::Proof;
@@ -46,10 +47,13 @@ macro_rules! messages {
 
 messages! {
 pub enum Request {
-    Eval { suite_id: u64, generation: u64, point: [u8; 32], token: Option<Bytes> } = 0,
+    /// Threshold evaluation of blinded names. `tokens` is empty, or holds one
+    /// for each.
+    Eval { suite_id: u64, generation: u64, points: Vec<[u8; 32]>, tokens: Vec<Bytes> } = 0,
     Get { index: [u8; 32], min_height: u64 } = 1,
     Put { envelope: Envelope, proof: Bytes } = 2,
-    Root { network_id: String, height: Option<u64> } = 3,
+    /// `since` asks for proof that the log extends the one at that height.
+    Root { network_id: String, height: Option<u64>, since: Option<u64> } = 3,
     /// Partition of the state at `height`: objects whose index starts with
     /// octet `prefix`.
     Snapshot { height: u64, prefix: u64 } = 4,
@@ -137,10 +141,10 @@ messages! {
 pub enum Response {
     Failure { code: u64, detail: String } = 0,
     Done {} = 1,
-    Evaluated { partial: PartialEval } = 2,
+    Evaluated { batch: BatchEval } = 2,
     Object { envelope: Option<Envelope>, path: Proof, checkpoint: Checkpoint } = 3,
     Finalized { receipt: Receipt } = 4,
-    Root { checkpoint: Checkpoint, manifest: SignedManifest } = 5,
+    Root { checkpoint: Checkpoint, manifest: SignedManifest, extends: Option<Vec<[u8; 32]>> } = 5,
     Partition { objects: Vec<Envelope> } = 6,
     Deltas { deltas: Vec<(Checkpoint, Delta)> } = 7,
     SnapshotIndex { index: SnapshotIndex } = 8,
@@ -185,6 +189,7 @@ pub const MAX_RESPONSE: usize = 256 * MIB;
 pub fn request_limit(first: &[u8]) -> usize {
     // [array header, method tag, ...]; tags below 24 take a single octet.
     match first.get(1) {
+        Some(0) => 16 << 10,
         Some(2 | 6 | 23) => 2 * MIB,
         Some(13 | 14 | 15 | 17 | 21) => 3 * MIB,
         Some(18) => 2 * MIB,

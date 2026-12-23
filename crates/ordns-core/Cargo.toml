@@ -9,7 +9,7 @@ repository.workspace = true
 [features]
 default = ["host"]
 # Everything the zkVM guest does not need: IDNA, AEAD, randomness, DKG.
-host = ["dep:idna", "dep:aes-gcm-siv", "rand_core/getrandom", "ed25519-dalek/rand_core"]
+host = ["dep:idna", "dep:aes-gcm-siv", "rand_core/getrandom", "ed25519-dalek/rand_core", "curve25519-dalek/precomputed-tables"]
 
 [dependencies]
 curve25519-dalek = { version = "=4.1.3", default-features = false, features = ["alloc", "digest", "zeroize", "rand_core"] }

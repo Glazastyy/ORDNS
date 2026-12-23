@@ -15,7 +15,7 @@ use sha2::{Digest, Sha512};
 
 const CONTEXT: &[u8] = b"OPRFV1-\x01-ristretto255-SHA512";
 
-fn dst(prefix: &[u8]) -> Vec<u8> {
+pub(crate) fn dst(prefix: &[u8]) -> Vec<u8> {
     [prefix, CONTEXT].concat()
 }
 
@@ -42,7 +42,7 @@ pub fn hash_to_group(x: &[u8]) -> RistrettoPoint {
     RistrettoPoint::from_uniform_bytes(&expand_message(&[x], &dst(b"HashToGroup-")))
 }
 
-fn hash_to_scalar(msg: &[&[u8]]) -> Scalar {
+pub(crate) fn hash_to_scalar(msg: &[&[u8]]) -> Scalar {
     Scalar::from_bytes_mod_order_wide(&expand_message(msg, &dst(b"HashToScalar-")))
 }
 
@@ -92,7 +92,7 @@ fn composite_weight(pk: &[u8; 32], c: &[u8; 32], d: &[u8; 32]) -> Scalar {
     hash_to_scalar(&[&[0, 64], &seed, &[0, 0], &[0, 32], c, &[0, 32], d, b"Composite"])
 }
 
-fn challenge(pk: &[u8; 32], pts: [&RistrettoPoint; 4]) -> Scalar {
+pub(crate) fn challenge(pk: &[u8; 32], pts: [&RistrettoPoint; 4]) -> Scalar {
     challenge_encoded(pk, pts.map(encode_point))
 }
 

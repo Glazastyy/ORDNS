@@ -165,23 +165,31 @@ impl Service for Evaluator {
             false => Err(Error::Unavailable("evaluation budget exceeded".into())),
         };
         match req {
-            Request::Eval { suite_id, generation, point, token } => {
+            Request::Eval { suite_id, generation, points, tokens } => {
                 if suite_id != SUITE_ID {
                     return Err(Error::UnsupportedSuite);
                 }
-                match (token, &self.tokens) {
+                if points.is_empty() || points.len() > MAX_BATCH {
+                    return Err(Error::Malformed("evaluation batch size".into()));
+                }
+                match &self.tokens {
                     // Paid for at issuance.
-                    (Some(t), Some(i)) => tokio::task::block_in_place(|| i.redeem(&t.0, crate::node::now()))?,
-                    (Some(_), None) => return Err(Error::Malformed("tokens are not supported here".into())),
-                    (None, _) if self.tokens_required => {
+                    Some(i) if tokens.len() == points.len() => tokio::task::block_in_place(|| {
+                        tokens.iter().try_for_each(|t| i.redeem(&t.0, crate::node::now()))
+                    })?,
+                    _ if !tokens.is_empty() => {
+                        return Err(Error::Malformed("unsupported or missing tokens".into()));
+                    }
+                    _ if self.tokens_required => {
                         return Err(Error::Unavailable("an evaluation token is required".into()))
                     }
-                    (None, _) => budget(1.0)?,
+                    _ => budget(points.len() as f64)?,
                 }
                 let shares = self.shares.read().unwrap();
                 let share = shares.iter().find(|s| s.generation == generation);
                 let share = share.ok_or(Error::Unavailable("unknown key generation".into()))?;
-                Ok(Response::Evaluated { partial: share.evaluate(&point)? })
+                let batch = tokio::task::block_in_place(|| ordns_core::batch::evaluate(share, &points))?;
+                Ok(Response::Evaluated { batch })
             }
             Request::Tokens { blinded } => {
                 budget(blinded.len() as f64)?;
@@ -316,7 +324,7 @@ impl Gateway {
 
     async fn height(&self) -> Option<u64> {
         let i = rand_core::RngCore::next_u32(&mut rand_core::OsRng) as usize % self.validators.len().max(1);
-        let req = Request::Root { network_id: self.network_id.clone(), height: None };
+        let req = Request::Root { network_id: self.network_id.clone(), height: None, since: None };
         match self.caller.call(self.validators.get(i)?, &req, Duration::from_secs(3)).await {
             Ok(Response::Root { checkpoint, .. }) => Some(checkpoint.height()),
             _ => None,

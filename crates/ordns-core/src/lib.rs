@@ -17,6 +17,8 @@ pub mod tvoprf;
 pub mod types;
 
 #[cfg(feature = "host")]
+pub mod batch;
+#[cfg(feature = "host")]
 pub mod dkg;
 #[cfg(feature = "host")]
 pub mod log;
