@@ -138,11 +138,13 @@ async fn publish_resolve_update_delete() {
     z.publish(&c, &n("www.empresa.example"), cname("api.empresa.example"), DAY).await.unwrap();
     z.publish(&c, &n("l1.empresa.example"), cname("l2.empresa.example"), DAY).await.unwrap();
     z.publish(&c, &n("l2.empresa.example"), cname("l1.empresa.example"), DAY).await.unwrap();
-    for (oblivious, private) in [(false, false), (true, false), (false, true), (true, true)] {
-        let c = lab.client_with(lab.dir.clone(), Options { oblivious, private, ..Options::default() });
+    use Privacy::*;
+    let modes = [Direct, TwoServer, Homomorphic].map(|p| [(false, p), (true, p)]);
+    for (oblivious, privacy) in modes.into_iter().flatten() {
+        let c = lab.client_with(lab.dir.clone(), Options { oblivious, privacy, ..Options::default() });
         let r = c.resolve(&n("www.empresa.example"), RrType::A).await;
         assert_eq!(
-            found(r.unwrap_or_else(|e| panic!("{oblivious} {private}: {e}"))),
+            found(r.unwrap_or_else(|e| panic!("{oblivious} {privacy:?}: {e}"))),
             [RData::A([192, 0, 2, 11])]
         );
         let r = c.resolve(&n("nada.empresa.example"), RrType::A).await.unwrap();
@@ -209,10 +211,22 @@ async fn hostile_submissions_are_rejected() {
     };
     lab.eventually("commit", || async { state().records.len() == 1 }).await;
     let env = (**state().records.iter().next().unwrap().2).clone();
+    // Reads return no proof, but the log keeps it for anyone to check again.
+    let log = Request::Delta { from: 1, to: state().height() };
+    let r = net.call(&lab.dir.validators[0], &log, Duration::from_secs(20)).await.unwrap();
+    let Response::Deltas { deltas } = r else { panic!("{r:?}") };
+    let proof = deltas.iter().flat_map(|(_, d)| &d.txs).find_map(|t| match t {
+        Tx::Put { envelope, proof } if *envelope == env => Some(proof.clone()),
+        _ => None,
+    });
+    let proof = proof.expect("logged");
+    assert_eq!(ordns_core::hash::sha256(&proof.0), env.proof_hash);
     let put = |e: Envelope| {
         let net = &net;
-        let v = lab.dir.validators[0].clone();
-        async move { net.call(&v, &Request::Put { envelope: e }, Duration::from_secs(20)).await.unwrap_err() }
+        let (v, proof) = (lab.dir.validators[0].clone(), proof.clone());
+        async move {
+            net.call(&v, &Request::Put { envelope: e, proof }, Duration::from_secs(20)).await.unwrap_err()
+        }
     };
     // Replay of a committed envelope once it is no longer the latest tx:
     // its nullifier is spent. (An identical resubmission is idempotent.)
@@ -227,6 +241,9 @@ async fn hostile_submissions_are_rejected() {
     assert!(matches!(put(e.clone()).await, Error::InvalidProof(_)));
     e.anchor_height = 1 << 40;
     assert!(matches!(put(e.clone()).await, Error::StaleCheckpoint(_)));
+    e = env.clone();
+    (e.index, e.nullifier, e.proof_hash) = ([7; 32], [2; 32], [0; 32]);
+    assert!(matches!(put(e).await, Error::Malformed(_)));
     e = env.clone();
     e.suite_id = 2;
     assert_eq!(put(e).await, Error::UnsupportedSuite);
@@ -335,7 +352,7 @@ async fn replicas_recover_from_disk_and_from_snapshot() {
 
     // Verified snapshot into an empty node.
     let v = &lab.dir.validators[0];
-    let fresh = ordns_node::node::Node::open(&lab.path("fresh.db"), &lab.dir, None, true).unwrap();
+    let fresh = ordns_node::node::Node::open(&lab.path("fresh.db"), &lab.dir, None, true, 0).unwrap();
     fresh.bootstrap(std::slice::from_ref(v)).await.unwrap();
     let s = fresh.state();
     assert_eq!(s.records.len(), 3);
@@ -346,12 +363,12 @@ async fn replicas_recover_from_disk_and_from_snapshot() {
     let _ = reader.await;
     let h = fresh.state().height();
     drop(fresh);
-    let again = ordns_node::node::Node::open(&lab.path("fresh.db"), &lab.dir, None, true).unwrap();
+    let again = ordns_node::node::Node::open(&lab.path("fresh.db"), &lab.dir, None, true, 0).unwrap();
     assert_eq!(again.state().height(), h);
 
     // One liar among several sources neither blocks nor corrupts.
     let evil = Liar::spawn(v.clone(), Lie::DropObject).await;
-    let mixed = ordns_node::node::Node::open(&lab.path("mixed.db"), &lab.dir, None, true).unwrap();
+    let mixed = ordns_node::node::Node::open(&lab.path("mixed.db"), &lab.dir, None, true, 0).unwrap();
     mixed.bootstrap(&[evil, v.clone(), lab.dir.replicas[1].clone()]).await.unwrap();
     assert_eq!(mixed.state().records.len(), 3);
 
@@ -359,7 +376,8 @@ async fn replicas_recover_from_disk_and_from_snapshot() {
     for mode in [Lie::DropObject, Lie::DropPartitionEntry, Lie::EditSpent] {
         let evil = Liar::spawn(v.clone(), mode).await;
         let victim =
-            ordns_node::node::Node::open(&lab.path(&format!("{mode:?}.db")), &lab.dir, None, true).unwrap();
+            ordns_node::node::Node::open(&lab.path(&format!("{mode:?}.db")), &lab.dir, None, true, 0)
+                .unwrap();
         assert!(victim.bootstrap(&[evil]).await.is_err(), "{mode:?}");
         assert_eq!(victim.state().height(), 0);
     }
@@ -415,6 +433,10 @@ impl Service for Liar {
                 return Ok(self.first.lock().unwrap().get_or_insert(r).clone());
             }
             (Lie::PirGarbage, Response::PirAnswer { xor }) => xor.0[10] ^= 1,
+            (Lie::PirGarbage, Response::HePirAnswer { columns }) => {
+                let n = columns[0].0.len();
+                columns[0].0[n / 2] ^= 1;
+            }
             (Lie::BadShare, Response::Evaluated { partial }) => {
                 partial.element = curve_point();
             }
@@ -473,10 +495,30 @@ async fn lying_nodes_cannot_deceive_a_client() {
 
     // One corrupt PIR server spoils the read, detectably.
     let mut dir = lab.dir.clone();
-    dir.replicas = vec![Liar::spawn(honest.clone(), Lie::PirGarbage).await, honest];
+    let evil = Liar::spawn(honest.clone(), Lie::PirGarbage).await;
+    dir.replicas = vec![evil.clone(), honest];
     dir.validators.clear();
-    let c = lab.client_with(dir, Options { private: true, ..Options::default() });
+    let c = lab.client_with(dir.clone(), Options { privacy: Privacy::TwoServer, ..Options::default() });
     assert!(matches!(c.resolve(&name, RrType::A).await, Err(Error::InvalidProof(_))));
+
+    // So does a homomorphic server that computes something else, present
+    // names or not. One honest replica suffices, without any other.
+    let he = Options { privacy: Privacy::Homomorphic, ..Options::default() };
+    let real = lab.dir.replicas[0].clone();
+    dir.replicas = vec![Liar::spawn(real.clone(), Lie::PirGarbage).await];
+    let c = lab.client_with(dir.clone(), he.clone());
+    for who in [name.clone(), n("nada.empresa.example")] {
+        assert!(matches!(c.resolve(&who, RrType::A).await, Err(Error::InvalidProof(_))));
+    }
+    dir.replicas.push(real.clone());
+    found(lab.client_with(dir.clone(), he.clone()).resolve(&name, RrType::A).await.unwrap());
+    dir.replicas = vec![real];
+    found(lab.client_with(dir.clone(), he.clone()).resolve(&name, RrType::A).await.unwrap());
+    // Validators do not offer them by default, and nothing less private is
+    // tried instead.
+    (dir.replicas, dir.validators) = (vec![], lab.dir.validators.clone());
+    let r = lab.client_with(dir, he).resolve(&name, RrType::A).await;
+    assert!(matches!(r, Err(Error::Unavailable(_))));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -528,7 +570,7 @@ async fn governance_and_key_generation_rotation() {
     assert_eq!(found(c.resolve(&late, RrType::A).await.unwrap()), [RData::A([192, 0, 2, 2])]);
     // A newcomer follows the governance chain from genesis on its own.
     found(lab.client().resolve(&name, RrType::A).await.unwrap());
-    let fresh = ordns_node::node::Node::open(&lab.path("g.db"), &lab.dir, None, true).unwrap();
+    let fresh = ordns_node::node::Node::open(&lab.path("g.db"), &lab.dir, None, true, 0).unwrap();
     fresh.bootstrap(&lab.dir.validators).await.unwrap();
     assert_eq!(fresh.state().records.len(), 3);
 }

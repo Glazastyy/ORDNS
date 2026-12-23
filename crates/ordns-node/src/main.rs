@@ -7,7 +7,7 @@ use ordns_core::name::Name;
 use ordns_core::tvoprf::EvaluatorSet;
 use ordns_core::types::*;
 use ordns_node::ceremony::{self, Participant, Seat};
-use ordns_node::client::{Answer, Cache, Client, Options};
+use ordns_node::client::{Answer, Cache, Client, Options, Privacy};
 use ordns_node::config::*;
 use ordns_node::devnet::{self, Plan};
 use ordns_node::msg::Receipt;
@@ -36,9 +36,11 @@ struct Net {
     /// Hide this host's address behind a relay and gateway (Oblivious HTTP).
     #[arg(long)]
     oblivious: bool,
-    /// Hide which object is read (two-server PIR; linear cost).
-    #[arg(long)]
-    private: bool,
+    /// Hide from the replicas which object is read. Alone, this means `he`:
+    /// homomorphic encryption, private even against a single replica.
+    #[arg(long, value_enum, env = "ORDNS_PRIVATE", value_name = "MODE")]
+    #[arg(num_args = 0..=1, require_equals = true, default_value = "off", default_missing_value = "he")]
+    private: Privacy,
     /// Accept a network whose proofs are forgeable. Laboratory use only.
     #[arg(long, env = "ORDNS_INSECURE_LAB_PROOFS")]
     insecure_lab_proofs: bool,
@@ -65,7 +67,7 @@ impl Net {
             read_json(&self.directory)?,
             Options {
                 oblivious: self.oblivious,
-                private: self.private,
+                privacy: self.private,
                 insecure_lab_proofs: self.insecure_lab_proofs,
                 cache: (!self.no_cache).then(|| Cache {
                     file: state.with_extension("cache"),

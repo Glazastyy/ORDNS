@@ -1,7 +1,7 @@
 //! Deterministic execution of the global state (section 8).
 
 use ordns_core::cbor::{Bytes, Cbor};
-use ordns_core::hash::{Hash, ZERO};
+use ordns_core::hash::{sha256, Hash, ZERO};
 use ordns_core::log::Frontier;
 use ordns_core::manifest::*;
 use ordns_core::publish::publish_statement;
@@ -107,7 +107,7 @@ impl State {
         self.clone().apply(tx, now, v, &mut None)
     }
 
-    fn check_put(&self, e: &Envelope, now: u64, v: &Verifier) -> Result<()> {
+    fn check_put(&self, e: &Envelope, proof: &Bytes, now: u64, v: &Verifier) -> Result<()> {
         // Cheap checks first, so junk never reaches the proof verifier.
         let (m, p) = (&*self.manifest, &self.manifest.params);
         if e.version != VERSION || e.suite_id != SUITE_ID {
@@ -120,8 +120,11 @@ impl State {
             return Err(Error::Conflict("not the current key generation".into()));
         }
         let class = (e.ciphertext.0.len() as u64).wrapping_sub(ordns_core::record::TAG_LEN as u64);
-        if !p.size_classes.contains(&class) || e.proof.0.len() as u64 > p.max_proof_size {
+        if !p.size_classes.contains(&class) || proof.0.len() as u64 > p.max_proof_size {
             return Err(Error::Malformed("size outside the allowed classes".into()));
+        }
+        if sha256(&proof.0) != e.proof_hash {
+            return Err(Error::Malformed("envelope commits to another proof".into()));
         }
         if !e.expires_bucket.is_multiple_of(p.expiry_bucket) {
             return Err(Error::Malformed("expiry not aligned to its bucket".into()));
@@ -161,13 +164,13 @@ impl State {
         if anchor.revocation_root != self.revoked.root() || anchor.issuer_root != self.issuer_root {
             return stale("governance or revocation state changed since the anchor");
         }
-        v.verify(m, &publish_statement(m, anchor, e.header()), &e.proof)
+        v.verify(m, &publish_statement(m, anchor, e.header()), proof)
     }
 
     fn apply(&mut self, tx: &Tx, now: u64, v: &Verifier, next: &mut Option<Manifest>) -> Result<()> {
         match tx {
-            Tx::Put(e) => {
-                self.check_put(e, now, v)?;
+            Tx::Put { envelope: e, proof } => {
+                self.check_put(e, proof, now, v)?;
                 self.insert_spent(e.nullifier, e.quota_epoch);
                 self.insert_record(e.clone());
             }
@@ -382,11 +385,10 @@ pub fn tx_size(t: &Tx) -> usize {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    #[test]
-    fn collection_keeps_what_still_matters() {
+    pub fn empty() -> State {
         let s =
             ordns_core::dkg::Session { network_id: "t".into(), generation: 1, sharing_epoch: 0, n: 1, t: 1 };
         let k = [1; 32];
@@ -408,8 +410,13 @@ mod tests {
             migrated_scopes: vec![],
             params: Params::default(),
         };
-        let p = m.params.clone();
-        let mut s = State::genesis(m).unwrap();
+        State::genesis(m).unwrap()
+    }
+
+    #[test]
+    fn collection_keeps_what_still_matters() {
+        let mut s = empty();
+        let p = s.manifest.params.clone();
         let t0 = 20_000 * DAY;
         s.tip.body.commit_time = t0;
         s.insert_revoked([1; 32], t0);

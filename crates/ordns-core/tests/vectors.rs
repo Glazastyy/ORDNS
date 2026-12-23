@@ -132,7 +132,7 @@ fn vectors() -> Value {
         quota_epoch: 20_833,
         nullifier: spent,
         anchor_height: 0,
-        proof: Bytes::default(),
+        proof_hash: sha256(b"proof"),
     };
     let key = version_key(&m, 1, &ZERO);
     env.ciphertext.0 = Aes256GcmSiv::new((&key).into())

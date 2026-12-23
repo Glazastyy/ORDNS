@@ -129,6 +129,11 @@ pub struct NodeConfig {
     /// Address under which other nodes may discover this one.
     #[serde(default)]
     pub advertise: Option<SocketAddr>,
+    /// Memory for homomorphic private reads, in MiB; zero refuses them. By
+    /// default replicas offer them and validators, busy with consensus, do
+    /// not.
+    #[serde(default)]
+    pub homomorphic_mib: Option<usize>,
     #[serde(flatten)]
     pub role: Role,
     /// Where this configuration was read from.

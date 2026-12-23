@@ -48,7 +48,7 @@ messages! {
 pub enum Request {
     Eval { suite_id: u64, generation: u64, point: [u8; 32], token: Option<Bytes> } = 0,
     Get { index: [u8; 32], min_height: u64 } = 1,
-    Put { envelope: Envelope } = 2,
+    Put { envelope: Envelope, proof: Bytes } = 2,
     Root { network_id: String, height: Option<u64> } = 3,
     /// Partition of the state at `height`: objects whose index starts with
     /// octet `prefix`.
@@ -63,8 +63,9 @@ pub enum Request {
     /// linking a credential to the index just read.
     Revocations {} = 9,
     LogConsistency { from: u64, to: u64 } = 10,
-    /// Dense authenticated index for the PIR profile.
+    /// Layout of the state at `height` for private reads.
     PirIndex { height: u64 } = 11,
+    /// Two-server private read: one random-looking bit per bucket.
     PirQuery { height: u64, selection: Bytes } = 12,
     Governance { manifest: SignedManifest } = 13,
     /// Oblivious HTTP: client to relay, and relay to gateway.
@@ -85,6 +86,9 @@ pub enum Request {
     Cover { padding: Bytes } = 21,
     /// Between evaluators, during a key ceremony.
     Ceremony { session: [u8; 32], phase: u64, from: u64, signature: [u8; 64] } = 22,
+    /// Single-server private read: homomorphically encrypted selection, and
+    /// the evaluation key to expand it with.
+    HePirQuery { height: u64, key: Bytes, queries: Vec<Bytes> } = 23,
 }
 }
 
@@ -143,14 +147,16 @@ pub enum Response {
     Manifests { chain: Vec<SignedManifest> } = 9,
     Revocations { list: Vec<([u8; 32], u64)>, checkpoint: Checkpoint } = 10,
     LogConsistency { path: Vec<[u8; 32]> } = 11,
-    /// `entries` are `(index, H(Envelope))` in index order; `row` is the
-    /// fixed length of every database row.
-    PirIndex { entries: Vec<([u8; 32], [u8; 32])>, row: u64, checkpoint: Checkpoint } = 12,
+    /// `cut` holds the roots of the subtrees that form the buckets; `row` is
+    /// the fixed length of every encoded bucket.
+    PirIndex { cut: Vec<[u8; 32]>, row: u64, checkpoint: Checkpoint } = 12,
     PirAnswer { xor: Bytes } = 13,
     Encapsulated { encapsulated: Bytes } = 14,
     Peers { peers: Vec<PeerInfo> } = 15,
     Tokens { evaluated: Vec<PartialEval> } = 16,
     Ceremony { payload: Bytes, signature: [u8; 64] } = 17,
+    /// One ciphertext per column of the database.
+    HePirAnswer { columns: Vec<Bytes> } = 18,
 }
 }
 
@@ -179,11 +185,10 @@ pub const MAX_RESPONSE: usize = 256 * MIB;
 pub fn request_limit(first: &[u8]) -> usize {
     // [array header, method tag, ...]; tags below 24 take a single octet.
     match first.get(1) {
-        Some(2 | 6) => 2 * MIB,
+        Some(2 | 6 | 23) => 2 * MIB,
         Some(13 | 14 | 15 | 17 | 21) => 3 * MIB,
         Some(18) => 2 * MIB,
         Some(20) => 4096,
-        Some(12) => 16 * MIB,
         Some(16) => MAX_REQUEST,
         _ => 1024,
     }

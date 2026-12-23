@@ -6,11 +6,12 @@ use crate::config::{hex32, write_file, Directory, GatewayInfo};
 use crate::msg::*;
 use crate::net::{Caller, Peer};
 use crate::node::now;
+use crate::pir::{HeQuery, Layout};
 use crate::roles::call_oblivious;
 use crate::tokens::{Pending, Token};
 use futures_util::stream::{FuturesUnordered, StreamExt};
 use ordns_core::cbor::{Bytes, Cbor};
-use ordns_core::hash::{Hash, ZERO};
+use ordns_core::hash::{sha256, Hash, ZERO};
 use ordns_core::manifest::*;
 use ordns_core::name::Name;
 use ordns_core::publish::*;
@@ -37,12 +38,27 @@ const SUBMIT: Duration = Duration::from_secs(70);
 /// Maximum number of aliases followed.
 pub const MAX_CNAME: usize = 8;
 
+/// What replicas learn from a read. In every mode they hold only ciphertext;
+/// the question is whether they see *which* one is wanted.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, clap::ValueEnum)]
+pub enum Privacy {
+    /// The replica sees the opaque index. Cheapest.
+    #[default]
+    #[value(name = "off")]
+    Direct,
+    /// Two-server PIR: hidden unless both replicas collude.
+    TwoServer,
+    /// Homomorphic encryption: hidden from any replica, even a single one.
+    #[value(name = "he")]
+    Homomorphic,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Options {
     /// Hide the network address behind a relay and gateway.
     pub oblivious: bool,
-    /// Read through two-server PIR (`ORNS-Private`).
-    pub private: bool,
+    /// Hide from the replicas which object is read.
+    pub privacy: Privacy,
     pub insecure_lab_proofs: bool,
     /// Where to persist the newest checkpoint seen, against rollback.
     pub state_file: Option<PathBuf>,
@@ -502,6 +518,7 @@ impl Client {
         let mut last_err = Error::Unavailable("no readers configured".into());
         // Replicas trail the validators by up to a second; let them catch up.
         let start = Instant::now();
+        let mut tried = 0;
         for attempt in 0..6 {
             if attempt > 0 {
                 if start.elapsed() > READ {
@@ -519,8 +536,21 @@ impl Client {
                 shuffled(self.dir.replicas.clone()).into_iter().chain(shuffled(self.dir.validators.clone()));
             let mut readers: Vec<Peer> = readers.collect();
             readers.sort_by_key(|p| !s.responsive.contains(p));
-            if self.opts.private {
-                match self.read_private(s, &readers, index).await {
+            if self.opts.privacy != Privacy::Direct {
+                // Never falls back to a less private read. Replicas first:
+                // validators need not offer homomorphic reads.
+                let (a, b) = if self.opts.privacy == Privacy::TwoServer {
+                    let [a, b, ..] = &readers[..] else {
+                        return Err(Error::Unavailable("two-server reads need two replicas".into()));
+                    };
+                    (a, Some(b))
+                } else {
+                    readers.sort_by_key(|p| !self.dir.replicas.contains(p));
+                    let i = tried % readers.len().max(1);
+                    (readers.get(i).ok_or(last_err.clone())?, None)
+                };
+                tried += 1;
+                match self.read_private(s, a, b, index).await {
                     Err(e @ Error::Equivocation(_)) => return Err(e),
                     Err(e) => last_err = e,
                     ok => return ok,
@@ -563,51 +593,47 @@ impl Client {
         Ok((envelope, checkpoint))
     }
 
-    /// PIR read. The dense index is public and identical for everyone, and
-    /// is authenticated by rebuilding the record root from it.
+    /// Reads the bucket of `index` without telling the replicas which one it
+    /// is. The layout is public and identical for everyone.
     async fn read_private(
         &self,
         s: &mut Session,
-        readers: &[Peer],
+        a: &Peer,
+        b: Option<&Peer>,
         index: &Hash,
     ) -> Result<(Option<Envelope>, Checkpoint)> {
-        let [a, b, ..] = readers else {
-            return Err(Error::Unavailable("private reads need two replicas".into()));
-        };
         let height = s.trust.last.as_ref().expect("refreshed").height();
-        let req = Request::PirIndex { height };
         let long = Duration::from_secs(60);
-        let Response::PirIndex { entries, row, checkpoint } = self.call(&self.reading, a, req, long).await?
+        let Response::PirIndex { cut, row, checkpoint } =
+            self.call(&self.reading, a, Request::PirIndex { height }, long).await?
         else {
             return unexpected();
         };
         self.accept(s, &checkpoint, a).await?;
-        let mut map = Smt::new(&RECORDS);
-        entries.iter().for_each(|(k, d)| map.insert(*k, *d, ()));
-        if map.root() != checkpoint.body.record_root || !entries.windows(2).all(|w| w[0].0 < w[1].0) {
-            return Err(Error::InvalidProof("pir index does not match the record root".into()));
-        }
-        if entries.is_empty() {
-            return Ok((None, checkpoint));
-        }
-        let found = entries.binary_search_by(|(k, _)| k.cmp(index));
-        // For absent names, read a random row: the servers must not learn
-        // that nothing was found.
-        let n = entries.len();
-        let j = found.unwrap_or_else(|_| (OsRng.next_u64() % n as u64) as usize);
-        let (qa, qb) = crate::pir::query(n, j);
-        let q = |peer: &Peer, sel: Vec<u8>| {
-            let req = Request::PirQuery { height, selection: Bytes(sel) };
-            let peer = peer.clone();
-            async move { self.call(&self.reading, &peer, req, long).await }
+        let layout = Layout::verify(cut, row, &checkpoint.body.record_root)?;
+        let (n, j) = (layout.buckets(), layout.bucket(index));
+        let row = if let Some(b) = b {
+            let (qa, qb) = crate::pir::query(n, j);
+            let q = |peer: &Peer, sel: Vec<u8>| {
+                let req = Request::PirQuery { height, selection: Bytes(sel) };
+                let peer = peer.clone();
+                async move { self.call(&self.reading, &peer, req, long).await }
+            };
+            let (ra, rb) = tokio::join!(q(a, qa), q(b, qb));
+            let (Response::PirAnswer { xor: x }, Response::PirAnswer { xor: y }) = (ra?, rb?) else {
+                return unexpected();
+            };
+            crate::pir::recover(x.0, &y.0, layout.row)?
+        } else {
+            let failed = |_| Error::Unavailable("encryption task failed".into());
+            let q = tokio::task::spawn_blocking(move || HeQuery::new(n, j)).await.map_err(failed)??;
+            let req = Request::HePirQuery { height, key: q.key.clone(), queries: q.queries.clone() };
+            let Response::HePirAnswer { columns } = self.call(&self.reading, a, req, long).await? else {
+                return unexpected();
+            };
+            q.recover(&columns, &layout)?
         };
-        let (ra, rb) = tokio::join!(q(a, qa), q(b, qb));
-        let (Response::PirAnswer { xor: x }, Response::PirAnswer { xor: y }) = (ra?, rb?) else {
-            return unexpected();
-        };
-        let row = usize::try_from(row).unwrap_or(0);
-        let e = crate::pir::recover(x.0, &y.0, row, &entries[j].1)?;
-        Ok((found.is_ok().then_some(e), checkpoint))
+        Ok((layout.open(index, &row)?, checkpoint))
     }
 
     /// Brings the revocation list to at least the state of `cp`.
@@ -829,9 +855,10 @@ impl Client {
             revocation_path: s.revoked.prove(&cred.grant.revocation_id),
         };
         let (mut env, u, w) = prepare_put(&m, cred, &transcript, &position, change)?;
-        env.proof = self.prove(&m, u, w).await?;
+        let proof = self.prove(&m, u, w).await?;
+        env.proof_hash = sha256(&proof.0);
         let digest = env.digest();
-        let (receipt, _) = self.submit(s, Request::Put { envelope: env }).await?;
+        let (receipt, _) = self.submit(s, Request::Put { envelope: env, proof }).await?;
         let path = receipt.path.as_ref().ok_or(Error::InvalidProof("receipt without path".into()))?;
         path.verify(&RECORDS, &receipt.checkpoint.body.record_root, &index, Some(&digest))?;
         Ok(receipt)

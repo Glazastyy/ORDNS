@@ -111,7 +111,7 @@ impl Store {
             }
             for tx in &delta.txs {
                 match tx {
-                    Tx::Put(e) => {
+                    Tx::Put { envelope: e, .. } => {
                         objects.insert(&e.index[..], &e.to_cbor()[..])?;
                         spent.insert(&e.nullifier[..], e.quota_epoch)?;
                     }

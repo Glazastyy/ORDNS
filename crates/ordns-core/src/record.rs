@@ -77,7 +77,7 @@ pub fn seal(
         quota_epoch,
         nullifier,
         anchor_height,
-        proof: Bytes::default(),
+        proof_hash: crate::hash::ZERO,
     };
     let plain = pad(&Zeroizing::new(record.to_cbor()), classes, min_class)?;
     let key = Zeroizing::new(version_key(material, record.serial, &record.previous_hash));

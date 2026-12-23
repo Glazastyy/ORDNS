@@ -68,6 +68,8 @@ pub struct Node {
     announcements: RateLimiter,
     /// Peers being dialled back before admission to the table.
     introductions: Arc<Semaphore>,
+    /// Databases derived from the state for private reads.
+    private: Arc<crate::pir::Server>,
     pub validator: Option<Validator>,
 }
 
@@ -106,6 +108,8 @@ impl Node {
         dir: &Directory,
         key: Option<SigningKey>,
         insecure: bool,
+        // Octets that homomorphic reads may use; zero turns them off.
+        memory: usize,
     ) -> anyhow::Result<Arc<Self>> {
         let genesis = dir.genesis()?;
         let verifier = Verifier::new(insecure);
@@ -145,6 +149,7 @@ impl Node {
             behind: Notify::new(),
             announcements: RateLimiter::new(10.0),
             introductions: Arc::new(Semaphore::new(4)),
+            private: Arc::new(crate::pir::Server::new(memory)),
             validator,
         }))
     }
@@ -187,6 +192,11 @@ impl Node {
             info!(height = cp.height(), txs = delta.txs.len(), objects = next.records.len(), "finalized");
         }
         self.height.send_replace(cp.height());
+        if self.private.in_use() {
+            // Only changed buckets are encoded again, but ahead of the reader.
+            let (p, s) = (self.private.clone(), next);
+            tokio::task::spawn_blocking(move || p.encoded(&s).map(|_| ()));
+        }
         Ok(())
     }
 
@@ -281,19 +291,16 @@ impl Node {
             }
             Request::PirIndex { height } => {
                 let s = self.state_at(height)?;
-                Response::PirIndex {
-                    entries: s.records.iter().map(|(k, d, _)| (*k, *d)).collect(),
-                    row: crate::pir::row_size(s.records.iter().map(|(_, _, e)| &**e)) as u64,
-                    checkpoint: s.tip,
-                }
+                let b = self.private.buckets(&s);
+                Response::PirIndex { cut: b.cut.clone(), row: b.row as u64, checkpoint: s.tip }
             }
             Request::PirQuery { height, selection } => {
-                let s = self.state_at(height)?;
-                let envs = || s.records.iter().map(|(_, _, e)| &**e);
-                let row = crate::pir::row_size(envs());
-                Response::PirAnswer {
-                    xor: Bytes(crate::pir::answer(envs(), s.records.len(), row, &selection.0)?),
-                }
+                let b = self.private.buckets(&self.state_at(height)?);
+                Response::PirAnswer { xor: Bytes(crate::pir::answer(&b, &selection.0)?) }
+            }
+            Request::HePirQuery { height, key, queries } => {
+                let db = self.private.encoded(&self.state_at(height)?)?;
+                Response::HePirAnswer { columns: db.answer(&key, &queries)? }
             }
             _ => unreachable!("dispatched by handle"),
         })
@@ -335,7 +342,7 @@ impl Node {
                 if let Some(h) = at {
                     let s = self.state_at(h)?;
                     let path = match &tx {
-                        Tx::Put(e) => Some(s.records.prove(&e.index)),
+                        Tx::Put { envelope: e, .. } => Some(s.records.prove(&e.index)),
                         Tx::Revoke { event, .. } => Some(s.revoked.prove(&event.revocation_id)),
                         Tx::Governance(_) => None,
                     };
@@ -828,7 +835,7 @@ impl Service for NodeService {
     async fn handle(&self, from: SocketAddr, req: Request) -> Result<Response> {
         let n = &self.0;
         match req {
-            Request::Put { envelope } => n.submit(Tx::Put(envelope)).await,
+            Request::Put { envelope, proof } => n.submit(Tx::Put { envelope, proof }).await,
             Request::Revoke { event, proof } => n.submit(Tx::Revoke { event, proof }).await,
             Request::Governance { manifest } => n.submit(Tx::Governance(manifest)).await,
             Request::Gossip { tx } if n.validator.is_some() => {
@@ -855,7 +862,8 @@ impl Service for NodeService {
             r @ (Request::SnapshotManifest {}
             | Request::Snapshot { .. }
             | Request::PirIndex { .. }
-            | Request::PirQuery { .. }) => {
+            | Request::PirQuery { .. }
+            | Request::HePirQuery { .. }) => {
                 let _permit = n.heavy.acquire().await.expect("never closed");
                 block_in_place(|| n.read_heavy(r))
             }

@@ -113,7 +113,7 @@ pub fn publish_statement(m: &Manifest, anchor: &CheckpointBody, header: Header) 
     })
 }
 
-/// Builds the envelope (without proof) and the proof's statement and witness.
+/// Builds the envelope (whose proof hash is still to be filled in) and the proof's statement and witness.
 pub fn prepare_put(
     m: &Manifest,
     cred: &ZoneCredential,

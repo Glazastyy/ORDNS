@@ -22,11 +22,15 @@ argon2 = "0.5"
 async-trait = "0.1"
 clap = { version = "4", features = ["derive", "env"] }
 ed25519-dalek = "2.2"
+fhe = "0.1.1"
+fhe-traits = "0.1.1"
+fhe-util = "0.1.1"
 futures-util = { version = "0.3", default-features = false, features = ["std", "async-await"] }
 hex = { workspace = true }
 hickory-proto = { version = "0.25", default-features = false, features = ["std"] }
 ohttp = { version = "0.7", default-features = false, features = ["client", "server", "rust-hpke"] }
 quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
+rand = "0.9"
 rand_core = { workspace = true }
 rcgen = { version = "0.13", default-features = false, features = ["ring"] }
 redb = "2"

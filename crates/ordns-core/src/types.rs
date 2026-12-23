@@ -164,7 +164,9 @@ impl Header {
 }
 
 cbor_struct! {
-/// The public, opaque, replicated object (eq. 14).
+/// The public, opaque, replicated object (eq. 14). It commits to its proof
+/// instead of carrying it: only validation needs the proof itself, which
+/// travels in [`crate::manifest::Tx::Put`] and stays in the replicated log.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Envelope {
     pub version: u64,
@@ -180,13 +182,13 @@ pub struct Envelope {
     pub quota_epoch: u64,
     pub nullifier: [u8; 32],
     pub anchor_height: u64,
-    pub proof: Bytes,
+    pub proof_hash: [u8; 32],
 }
 }
 
 impl Envelope {
     pub fn digest(&self) -> Hash {
-        hash_labelled!("ORNS/envelope/v1", self)
+        hash_labelled!("ORDNS/envelope/v2", self)
     }
     pub fn header(&self) -> Header {
         Header {

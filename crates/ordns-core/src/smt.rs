@@ -309,6 +309,46 @@ impl<V: Clone> Smt<V> {
     }
 }
 
+impl<V: Clone> Smt<V> {
+    /// Roots of the `2^k` subtrees at depth `k`, from left to right.
+    pub fn cut(&self, k: usize) -> Vec<Hash> {
+        let mut out = vec![self.empties[256 - k]; 1 << k];
+        let mut stack = vec![(&*self.root, 0, 0usize)];
+        while let Some((n, d, at)) = stack.pop() {
+            match n {
+                Node::Empty => {}
+                Node::Leaf { key, digest, value, .. } if d < k => {
+                    let i = bucket(key, k);
+                    out[i] = self.hash_at(&self.leaf(*key, *digest, value.clone(), k), k);
+                }
+                Node::Branch { l, r, .. } if d < k => {
+                    stack.push((l, d + 1, at << 1));
+                    stack.push((r, d + 1, at << 1 | 1));
+                }
+                n => out[at] = self.hash_at(n, d),
+            }
+        }
+        out
+    }
+}
+
+/// The subtree at depth `k` that `key` falls into.
+pub fn bucket(key: &Hash, k: usize) -> usize {
+    (0..k).fold(0, |a, d| a << 1 | bit(key, d) as usize)
+}
+
+/// The root of the map with this [`Smt::cut`], whose length is a power of two.
+pub fn root_of_cut(dom: &Domain, cut: &[Hash]) -> Option<Hash> {
+    let mut v = cut.to_vec();
+    if !v.len().is_power_of_two() {
+        return None;
+    }
+    while v.len() > 1 {
+        v = v.chunks(2).map(|c| dom.node_hash(&c[0], &c[1])).collect();
+    }
+    v.pop()
+}
+
 /// Digest of an arbitrary byte value, for maps whose values are small.
 pub fn value_digest(v: &impl Cbor) -> Hash {
     hash_labelled!("ORNS/value-digest/v1", &Bytes(v.to_cbor()))

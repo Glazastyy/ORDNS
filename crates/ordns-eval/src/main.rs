@@ -374,7 +374,7 @@ async fn latency(n: usize) -> Result<()> {
     let (plain, obl, pir) = (
         Options::default(),
         Options { oblivious: true, ..Options::default() },
-        Options { private: true, ..Options::default() },
+        Options { privacy: ordns_node::client::Privacy::TwoServer, ..Options::default() },
     );
     // Groups of a few series: interference stays small, and equal for all.
     let o = |t, opt: &Options, k| ordns_series(&net, &names, k, t, opt.clone(), 0);

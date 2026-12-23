@@ -265,7 +265,7 @@ pub struct Gateway {
     network_id: String,
     caller: Caller,
     window: Duration,
-    /// Size of every answer to a read. Envelopes carry their proof, so a
+    /// Size of every answer to a read. A
     /// shorter "does not exist" would tell the relay the outcome.
     read_floor: usize,
     /// End of the batch being collected.
@@ -281,10 +281,8 @@ impl Gateway {
         window: Duration,
     ) -> Result<Self> {
         let m = dir.genesis().map_err(|e| Error::Malformed(e.to_string()))?.manifest;
-        // Merely sizes the padding: nothing is verified here.
-        let ps = ordns_zkp::from_manifest(&m.proof_system, &m.circuit_id, true)?;
         let class = m.params.size_classes.iter().max().copied().unwrap_or_default() as usize;
-        let read_floor = (class + ps.typical_size() + 6144).next_power_of_two();
+        let read_floor = (class + 6144).next_power_of_two();
         Ok(Gateway {
             read_floor,
             server: Server::new(key_config(seed)?).map_err(hpke)?,
@@ -356,6 +354,7 @@ impl Gateway {
             | Request::LogConsistency { .. }
             | Request::PirIndex { .. }
             | Request::PirQuery { .. }
+            | Request::HePirQuery { .. }
             | Request::Governance { .. }) => self.caller.call(target, r, Duration::from_secs(75)).await,
             _ => Err(Error::Malformed("request may not be relayed".into())),
         }

@@ -182,6 +182,7 @@ pub fn init(dir: &Path, plan: &Plan) -> Result<()> {
             identity,
             directory: dir.join("directory.json"),
             insecure_lab_proofs: plan.lab_proofs,
+            homomorphic_mib: None,
             advertise: Some(listen),
             role,
             path: None,
@@ -257,7 +258,8 @@ pub async fn start(cfg: &NodeConfig) -> Result<Running> {
                 _ => None,
             };
             let is_validator = key.is_some();
-            let node = Node::open(db, &dir, key, cfg.insecure_lab_proofs)?;
+            let memory = cfg.homomorphic_mib.unwrap_or(if is_validator { 0 } else { 1024 }) << 20;
+            let node = Node::open(db, &dir, key, cfg.insecure_lab_proofs, memory)?;
             let own = cfg.identity.fingerprint()?;
             let peers: Vec<Peer> = dir.readers().into_iter().filter(|p| p.cert_sha256 != own).collect();
             follow = Some((peers, is_validator));

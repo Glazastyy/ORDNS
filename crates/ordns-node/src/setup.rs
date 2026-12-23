@@ -79,6 +79,7 @@ pub fn create_node(
         identity,
         directory: std::path::absolute(directory)?,
         insecure_lab_proofs: false,
+        homomorphic_mib: None,
         advertise: Some(advertise),
         role,
         path: None,

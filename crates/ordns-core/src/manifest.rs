@@ -325,7 +325,7 @@ pub fn genesis_checkpoint(m: &Manifest) -> Checkpoint {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[allow(clippy::large_enum_variant)]
 pub enum Tx {
-    Put(Envelope),
+    Put { envelope: Envelope, proof: Bytes },
     Revoke { event: RevokeEvent, proof: Bytes },
     Governance(SignedManifest),
 }
@@ -333,10 +333,11 @@ pub enum Tx {
 impl crate::cbor::Cbor for Tx {
     fn enc(&self, w: &mut crate::cbor::Writer) {
         match self {
-            Tx::Put(e) => {
-                w.array(2);
+            Tx::Put { envelope, proof } => {
+                w.array(3);
                 w.uint(0);
-                e.enc(w);
+                envelope.enc(w);
+                proof.enc(w);
             }
             Tx::Revoke { event, proof } => {
                 w.array(3);
@@ -354,7 +355,7 @@ impl crate::cbor::Cbor for Tx {
     fn dec(r: &mut crate::cbor::Reader) -> Result<Self> {
         let n = r.array()?;
         let t = match (r.uint()?, n) {
-            (0, 2) => Tx::Put(Envelope::dec(r)?),
+            (0, 3) => Tx::Put { envelope: Envelope::dec(r)?, proof: Bytes::dec(r)? },
             (1, 3) => Tx::Revoke { event: RevokeEvent::dec(r)?, proof: Bytes::dec(r)? },
             (2, 2) => Tx::Governance(SignedManifest::dec(r)?),
             _ => return malformed("unknown transaction"),
