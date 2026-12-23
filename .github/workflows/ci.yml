@@ -27,7 +27,10 @@ jobs:
           cache-dependency-path: plugins/coredns/go.sum
       - run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends unbound bind9 bind9-dnsutils pdns-recursor dnsmasq-base knot-resolver
+          sudo apt-get install -y --no-install-recommends unbound bind9 bind9-dnsutils pdns-recursor dnsmasq-base
+          # Not in every release of the runner; the rehearsal says what it skips.
+          sudo apt-get install -y --no-install-recommends knot-resolver || true
+          lsb_release -ds; unbound -V | head -1; named -v; /usr/sbin/pdns_recursor --version 2>&1 | head -1; dnsmasq -v | head -1
           # Their profiles confine them to the directories of the system.
           sudo aa-teardown || true
       - run: rustup update stable && rustup default stable && cargo build --release --locked -p ordns-node
