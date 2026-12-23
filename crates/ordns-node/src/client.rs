@@ -31,6 +31,8 @@ use tokio::task::JoinSet;
 use tracing::{debug, warn};
 
 const READ: Duration = Duration::from_secs(10);
+/// How long to wait for a node before also asking another.
+const HEDGE: Duration = Duration::from_millis(400);
 const SUBMIT: Duration = Duration::from_secs(70);
 /// Maximum number of aliases followed.
 pub const MAX_CNAME: usize = 8;
@@ -145,6 +147,8 @@ struct Session {
     answers: HashMap<Name, (Option<Record>, Checkpoint)>,
     /// When several readers last confirmed the newest checkpoint.
     refreshed: Option<Instant>,
+    /// Readers that answered then.
+    responsive: Vec<Peer>,
     /// Whether the cache on disk is behind.
     dirty: bool,
 }
@@ -220,6 +224,7 @@ impl Client {
             tokens,
             answers: HashMap::new(),
             refreshed: None,
+            responsive: vec![],
             dirty: false,
         };
         Ok(Client {
@@ -323,24 +328,30 @@ impl Client {
     async fn refresh(&self, s: &mut Session) -> Result<Checkpoint> {
         let mut found = vec![];
         let mut last_err = Error::Unavailable("no readers configured".into());
-        // Three at a time, so that dead nodes do not add up their timeouts.
-        let mut asks = futures_util::stream::iter(shuffled(self.dir.readers()))
-            .map(|peer| async move {
-                let req = Request::Root { network_id: self.network_id.clone(), height: None };
-                (self.call(&self.reading, &peer, req, Duration::from_secs(3)).await, peer)
-            })
-            .buffer_unordered(3);
-        while let Some((r, peer)) = asks.next().await {
-            match r {
-                Ok(Response::Root { checkpoint, .. }) => found.push((checkpoint, peer)),
-                Ok(_) => {}
-                Err(e) => last_err = e,
+        // Three at first, and one more whenever progress stalls, so that dead
+        // nodes cost a fraction of a second and not their whole timeout.
+        let ask = |peer: Peer| async move {
+            let req = Request::Root { network_id: self.network_id.clone(), height: None };
+            (self.call(&self.reading, &peer, req, Duration::from_secs(3)).await, peer)
+        };
+        let mut waiting = shuffled(self.dir.readers()).into_iter();
+        let mut asks: FuturesUnordered<_> = waiting.by_ref().take(3).map(ask).collect();
+        while found.len() < 3 && !asks.is_empty() {
+            let answer = tokio::time::timeout(HEDGE, asks.next()).await;
+            match answer {
+                Ok(Some((Ok(Response::Root { checkpoint, .. }), peer))) => {
+                    found.push((checkpoint, peer));
+                    continue;
+                }
+                Ok(Some((Err(e), _))) => last_err = e,
+                // Two answers will do if a third is that slow.
+                Err(_) if found.len() == 2 => break,
+                _ => {}
             }
-            if found.len() == 3 {
-                break;
-            }
+            asks.extend(waiting.next().map(ask));
         }
         drop(asks);
+        s.responsive = found.iter().map(|(_, p)| p.clone()).collect();
         // With nobody answering, reads would only add up more timeouts.
         if found.is_empty() {
             return Err(last_err);
@@ -506,7 +517,8 @@ impl Client {
             };
             let readers =
                 shuffled(self.dir.replicas.clone()).into_iter().chain(shuffled(self.dir.validators.clone()));
-            let readers: Vec<Peer> = readers.collect();
+            let mut readers: Vec<Peer> = readers.collect();
+            readers.sort_by_key(|p| !s.responsive.contains(p));
             if self.opts.private {
                 match self.read_private(s, &readers, index).await {
                     Err(e @ Error::Equivocation(_)) => return Err(e),

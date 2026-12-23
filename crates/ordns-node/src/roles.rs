@@ -243,8 +243,8 @@ pub struct Reply { pub response: Bytes, pub padding: Bytes }
 
 /// Zeros that round a message of `len` octets, which includes an empty
 /// padding string, up to the next power of two. The relay learns only that.
-fn padding(len: usize) -> Bytes {
-    let mut target = len.next_power_of_two().max(2048);
+fn padding(len: usize, floor: usize) -> Bytes {
+    let mut target = len.next_power_of_two().max(floor).max(2048);
     loop {
         for header in [1usize, 2, 3, 5] {
             let Some(n) = target.checked_sub(len - 1 + header) else { continue };
@@ -265,6 +265,9 @@ pub struct Gateway {
     network_id: String,
     caller: Caller,
     window: Duration,
+    /// Size of every answer to a read. Envelopes carry their proof, so a
+    /// shorter "does not exist" would tell the relay the outcome.
+    read_floor: usize,
     /// End of the batch being collected.
     batch: Mutex<Option<tokio::time::Instant>>,
 }
@@ -277,7 +280,13 @@ impl Gateway {
         caller: Caller,
         window: Duration,
     ) -> Result<Self> {
+        let m = dir.genesis().map_err(|e| Error::Malformed(e.to_string()))?.manifest;
+        // Merely sizes the padding: nothing is verified here.
+        let ps = ordns_zkp::from_manifest(&m.proof_system, &m.circuit_id, true)?;
+        let class = m.params.size_classes.iter().max().copied().unwrap_or_default() as usize;
+        let read_floor = (class + ps.typical_size() + 6144).next_power_of_two();
         Ok(Gateway {
+            read_floor,
             server: Server::new(key_config(seed)?).map_err(hpke)?,
             targets: dir.targets(),
             validators: dir.validators.clone(),
@@ -329,8 +338,7 @@ impl Gateway {
         Response::Done {}
     }
 
-    async fn forward(&self, plain: &[u8]) -> Result<Response> {
-        let inner = Inner::from_cbor(plain)?;
+    async fn forward(&self, inner: &Inner) -> Result<Response> {
         let target = usize::try_from(inner.target).ok().and_then(|i| self.targets.get(i));
         let target = target.ok_or(Error::Malformed("unknown target".into()))?;
         match &inner.request {
@@ -362,9 +370,16 @@ impl Service for Gateway {
         };
         let (plain, seal) = self.server.decapsulate(&encapsulated.0).map_err(hpke)?;
         // Failures travel inside too, or the relay would learn outcomes.
-        let resp: Response = self.forward(&plain).await.into();
+        let (resp, floor) = match Inner::from_cbor(&plain) {
+            Ok(i) => {
+                let read = matches!(i.request, Request::Get { .. });
+                (self.forward(&i).await, if read { self.read_floor } else { 0 })
+            }
+            Err(e) => (Err(e), 0),
+        };
+        let resp: Response = resp.into();
         let mut reply = Reply { response: Bytes(resp.to_cbor()), padding: Bytes::default() };
-        reply.padding = padding(reply.to_cbor().len());
+        reply.padding = padding(reply.to_cbor().len(), floor);
         Ok(Response::Encapsulated { encapsulated: Bytes(seal.encapsulate(&reply.to_cbor()).map_err(hpke)?) })
     }
 }
@@ -379,7 +394,7 @@ pub async fn call_oblivious(
     timeout: Duration,
 ) -> Result<Response> {
     let mut inner = Inner { target, request, padding: Bytes::default() };
-    inner.padding = padding(inner.to_cbor().len());
+    inner.padding = padding(inner.to_cbor().len(), 0);
     let config = hex::decode(&gateway.key_config).map_err(|_| Error::Malformed("gateway key".into()))?;
     let (enc, open) = ClientRequest::from_encoded_config(&config)
         .and_then(|c| c.encapsulate(&inner.to_cbor()))
@@ -401,8 +416,14 @@ mod tests {
     fn padding_reaches_a_power_of_two() {
         for len in (1..70_000).step_by(7).chain(2020..2060).chain(4070..4110).chain(65_500..65_600) {
             let mut r = Reply { response: Bytes(vec![1; len]), padding: Bytes::default() };
-            r.padding = padding(r.to_cbor().len());
+            r.padding = padding(r.to_cbor().len(), 0);
             assert!(r.to_cbor().len().is_power_of_two() && r.to_cbor().len() >= 2048, "{len}");
+        }
+        // Whatever fits under the floor becomes indistinguishable by size.
+        for len in [1, 700, 2040, 17_000, 230_000] {
+            let mut r = Reply { response: Bytes(vec![1; len]), padding: Bytes::default() };
+            r.padding = padding(r.to_cbor().len(), 1 << 18);
+            assert_eq!(r.to_cbor().len(), 1 << 18, "{len}");
         }
     }
 
