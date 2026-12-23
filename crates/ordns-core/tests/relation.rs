@@ -267,6 +267,34 @@ fn revocation() {
     assert!(prepare_revoke(&w.m, &other, opk, &forged, sig, NOW).is_err());
 }
 
+/// Revocations may be forgotten only because of these limits.
+#[test]
+fn grant_lifetime_is_bounded() {
+    let w = World::new();
+    let c = w.credential("empresa.example", 20);
+    let regrant = |from: u64, to: u64| {
+        let req = GrantRequest {
+            zone_apex: c.grant.zone_apex.clone(),
+            zone_public_key: c.grant.zone_public_key,
+            quota_commitment: c.grant.quota_commitment,
+        };
+        let (grant, grant_signature) = issue_grant(&w.ar, "t", req, from, to, 10);
+        ZoneCredential { grant, grant_signature, zone_key: key(20), quota_secret: c.quota_secret }
+    };
+    let max = w.m.params.max_grant_lifetime;
+    w.put(&regrant(NOW, NOW + max), "empresa.example").unwrap();
+    let long = regrant(NOW, NOW + max + 1);
+    assert!(w.put(&long, "empresa.example").unwrap_err().to_string().contains("lifetime"));
+    // A revocation dated before the grant would be forgotten too early.
+    let pk = w.ar.verifying_key().to_bytes();
+    let later = regrant(NOW + 10, NOW + max);
+    assert!(prepare_revoke(&w.m, &w.ar, pk, &later.grant, later.grant_signature, NOW).is_err());
+    let mut next = w.m.clone();
+    (next.sequence, next.previous_manifest) = (1, w.m.digest());
+    next.params.max_grant_lifetime += 1;
+    assert!(SignedManifest::sign(next, &[(0, &key(8))]).verify_successor(&w.m).is_err());
+}
+
 #[test]
 fn padding_hides_length_within_a_class() {
     let w = World::new();

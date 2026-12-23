@@ -99,11 +99,15 @@ impl Store {
         let t = self.db.begin_write()?;
         {
             let (mut objects, mut spent) = (t.open_table(OBJECTS)?, t.open_table(SPENT)?);
-            for k in &state.collected.0 {
+            for k in &state.collected.objects {
                 objects.remove(&k[..])?;
             }
-            for k in &state.collected.1 {
+            for k in &state.collected.nullifiers {
                 spent.remove(&k[..])?;
+            }
+            let mut revoked = t.open_table(REVOKED)?;
+            for k in &state.collected.revocations {
+                revoked.remove(&k[..])?;
             }
             for tx in &delta.txs {
                 match tx {
@@ -112,7 +116,7 @@ impl Store {
                         spent.insert(&e.nullifier[..], e.quota_epoch)?;
                     }
                     Tx::Revoke { event, .. } => {
-                        t.open_table(REVOKED)?.insert(&event.revocation_id[..], event.effective_time)?;
+                        revoked.insert(&event.revocation_id[..], event.effective_time)?;
                     }
                     Tx::Governance(m) => {
                         t.open_table(MANIFESTS)?.insert(m.manifest.sequence, &m.to_cbor()[..])?;

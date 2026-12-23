@@ -109,6 +109,7 @@ pub fn publish_statement(m: &Manifest, anchor: &CheckpointBody, header: Header) 
         revocation_root: anchor.revocation_root,
         anchor_time: anchor.commit_time,
         max_lease: m.params.max_lease,
+        max_grant_lifetime: m.params.max_grant_lifetime,
     })
 }
 

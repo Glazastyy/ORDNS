@@ -14,6 +14,9 @@ cbor_struct! {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Params {
     pub max_lease: u64,
+    /// Longest validity a usable grant may have. Revocations are forgotten
+    /// once no grant they concern can still be valid, so it never increases.
+    pub max_grant_lifetime: u64,
     pub expiry_bucket: u64,
     /// Expired objects are kept this long before their index is reusable.
     pub retention: u64,
@@ -36,13 +39,14 @@ impl Default for Params {
     fn default() -> Self {
         Params {
             max_lease: 7 * DAY,
+            max_grant_lifetime: 400 * DAY,
             expiry_bucket: 3600,
             retention: 3600,
             freshness: 60,
-            anchor_max_age: 3600,
+            anchor_max_age: 6 * 3600,
             checkpoint_interval: 5,
             clock_drift: 10,
-            epoch_grace: 3600,
+            epoch_grace: 6 * 3600,
             size_classes: vec![1024, 4096, 16384],
             max_block_txs: 16,
             max_proof_size: 1 << 20,
@@ -198,6 +202,9 @@ impl SignedManifest {
             || m.previous_manifest != prev.digest()
         {
             return Err(Error::Conflict("manifest does not follow the current one".into()));
+        }
+        if m.params.max_grant_lifetime > prev.params.max_grant_lifetime {
+            return malformed("manifest: the maximum grant lifetime may not increase");
         }
         let (old, new) = (&prev.evaluators, &m.evaluators);
         let refreshed = new.generation == old.generation

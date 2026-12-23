@@ -43,6 +43,13 @@ impl Verifier {
     }
 }
 
+#[derive(Default)]
+pub struct Collected {
+    pub objects: Vec<Hash>,
+    pub nullifiers: Vec<Hash>,
+    pub revocations: Vec<Hash>,
+}
+
 /// State after some finalized height. Cloning is cheap: maps are persistent.
 #[derive(Clone)]
 pub struct State {
@@ -59,8 +66,8 @@ pub struct State {
     pub frontier: Frontier,
     /// Recent checkpoints a proof may be anchored to.
     pub anchors: Arc<BTreeMap<u64, CheckpointBody>>,
-    /// Objects and nullifiers garbage-collected by the last transition.
-    pub collected: Arc<(Vec<Hash>, Vec<Hash>)>,
+    /// What the last transition garbage-collected.
+    pub collected: Arc<Collected>,
 }
 
 impl State {
@@ -200,7 +207,8 @@ impl State {
         Ok(())
     }
 
-    /// Deterministic removal of long-expired objects and closed quota epochs.
+    /// Deterministic removal of long-expired objects, closed quota epochs and
+    /// revocations of grants that can no longer be valid.
     /// Scanning is linear, so it runs only when time crosses an expiry bucket.
     fn collect(&mut self, now: u64) {
         self.collected = Arc::default();
@@ -220,13 +228,24 @@ impl State {
             .filter(|(_, _, e)| (**e + 1) * DAY + p.epoch_grace <= now)
             .map(|(k, _, _)| *k)
             .collect();
+        let moot: Vec<Hash> = self
+            .revoked
+            .iter()
+            .filter(|(_, _, t)| {
+                t.saturating_add(p.max_grant_lifetime).saturating_add(p.retention + p.freshness) <= now
+            })
+            .map(|(k, _, _)| *k)
+            .collect();
+        moot.iter().for_each(|k| {
+            self.revoked.remove(k);
+        });
         dead.iter().for_each(|k| {
             self.records.remove(k);
         });
         closed.iter().for_each(|k| {
             self.spent.remove(k);
         });
-        self.collected = Arc::new((dead, closed));
+        self.collected = Arc::new(Collected { objects: dead, nullifiers: closed, revocations: moot });
     }
 
     fn seal(mut self, txs: Vec<Tx>, next: Option<Manifest>, now: u64) -> (State, Delta) {
@@ -360,4 +379,54 @@ pub fn restore(
 /// Encoded size, used to bound proposals.
 pub fn tx_size(t: &Tx) -> usize {
     t.to_cbor().len()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn collection_keeps_what_still_matters() {
+        let s =
+            ordns_core::dkg::Session { network_id: "t".into(), generation: 1, sharing_epoch: 0, n: 1, t: 1 };
+        let k = [1; 32];
+        let m = Manifest {
+            version: VERSION,
+            network_id: "t".into(),
+            sequence: 0,
+            previous_manifest: ZERO,
+            suite_id: SUITE_ID,
+            circuit_version: ordns_core::relation::CIRCUIT_VERSION,
+            proof_system: ordns_zkp::LabInsecure::NAME.into(),
+            circuit_id: ordns_zkp::ProofSystem::circuit_id(&ordns_zkp::LabInsecure),
+            evaluators: ordns_core::dkg::run_local(&s, None).unwrap().0,
+            previous_generation: None,
+            validators: vec![k],
+            issuers: vec![],
+            governance_keys: vec![k],
+            governance_threshold: 1,
+            migrated_scopes: vec![],
+            params: Params::default(),
+        };
+        let p = m.params.clone();
+        let mut s = State::genesis(m).unwrap();
+        let t0 = 20_000 * DAY;
+        s.tip.body.commit_time = t0;
+        s.insert_revoked([1; 32], t0);
+        s.insert_revoked([2; 32], t0 + DAY);
+        s.insert_spent([3; 32], t0 / DAY);
+        s.insert_spent([4; 32], t0 / DAY + 1);
+        let v = Verifier::new(true);
+        // The epoch stays closed-but-remembered during its grace period.
+        let a = s.execute(&[], t0 + DAY + p.epoch_grace - 1, &v).unwrap();
+        assert_eq!(a.spent.len(), 2);
+        let a = a.execute(&[], t0 + DAY + p.epoch_grace, &v).unwrap();
+        assert_eq!((a.spent.len(), a.revoked.len()), (1, 2));
+        let gone = t0 + p.max_grant_lifetime + p.retention + p.freshness;
+        let a = a.execute(&[], gone - 1, &v).unwrap();
+        assert_eq!(a.revoked.len(), 2);
+        let a = a.execute(&[], gone + p.expiry_bucket, &v).unwrap();
+        assert_eq!(a.revoked.len(), 1);
+        assert!(a.revoked.get(&[2; 32]).is_some());
+    }
 }

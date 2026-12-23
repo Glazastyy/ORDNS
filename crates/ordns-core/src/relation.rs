@@ -14,7 +14,7 @@ use crate::tvoprf::{self, EvaluatorSet, PartialEval, Trace};
 use crate::types::*;
 
 /// Bumped whenever the meaning of the relation changes.
-pub const CIRCUIT_VERSION: u64 = 1;
+pub const CIRCUIT_VERSION: u64 = 2;
 
 cbor_struct! {
 /// Public instance of a publication proof.
@@ -28,6 +28,7 @@ pub struct PublishStatement {
     /// Commit time of the checkpoint at `header.anchor_height`.
     pub anchor_time: u64,
     pub max_lease: u64,
+    pub max_grant_lifetime: u64,
 }
 }
 
@@ -149,6 +150,9 @@ fn check_publish(u: &PublishStatement, w: &PublishWitness) -> Result<()> {
 
     // 2. Validity in time and non-revocation.
     ensure(g.valid_at(u.anchor_time), "grant not valid at anchor")?;
+    // Together with the check in `check_revoke`, bounds how long a revocation
+    // must be remembered without disclosing any grant's validity.
+    ensure(g.not_after - g.not_before <= u.max_grant_lifetime, "grant lifetime exceeds the maximum")?;
     ensure(
         h.expires_bucket > u.anchor_time
             && h.expires_bucket <= g.not_after
@@ -192,6 +196,8 @@ fn check_revoke(u: &RevokeStatement, w: &RevokeWitness) -> Result<()> {
     ensure(g.zone_apex.is_within(&a.scope), "authority not competent for apex")?;
     g.verify(&e.network_id, &w.grant_issuer, &w.grant_signature)?;
     ensure(g.revocation_id == e.revocation_id, "revocation id")?;
+    // Hence `not_after <= effective_time + max_grant_lifetime`.
+    ensure(g.not_before <= e.effective_time, "grant not in force yet")?;
     verify_sig(&a.public_key, &e.signing_bytes(), &w.event_signature)
 }
 
