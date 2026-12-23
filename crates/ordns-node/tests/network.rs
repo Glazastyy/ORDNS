@@ -456,8 +456,8 @@ async fn lying_nodes_cannot_deceive_a_client() {
 
     // Three lying evaluators of seven are outvoted; four are detected.
     let mut dir = lab.dir.clone();
-    for i in 0..3 {
-        dir.evaluators[i] = Liar::spawn(dir.evaluators[i].clone(), Lie::BadShare).await;
+    for e in &mut dir.evaluators[..3] {
+        *e = Liar::spawn(e.clone(), Lie::BadShare).await;
     }
     found(lab.client_with(dir.clone(), Options::default()).resolve(&name, RrType::A).await.unwrap());
     dir.evaluators[3] = Liar::spawn(dir.evaluators[3].clone(), Lie::BadShare).await;
