@@ -1,0 +1,25 @@
+[package]
+name = "ordns-eval"
+description = "Reproducible measurements of ORDNS under emulated wide-area conditions"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+ordns-core = { workspace = true }
+ordns-node = { path = "../ordns-node" }
+ordns-zkp = { workspace = true }
+anyhow = "1"
+async-trait = "0.1"
+futures-util = { version = "0.3", default-features = false, features = ["std", "async-await"] }
+hex = { workspace = true }
+hickory-resolver = { version = "0.25.2", default-features = false, features = ["tokio", "dnssec-ring", "https-ring"] }
+hickory-server = { version = "0.25.2", default-features = false, features = ["dnssec-ring", "https-ring"] }
+rand_core = { workspace = true }
+rcgen = { version = "0.13", default-features = false, features = ["ring"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+serde_json = "1"
+tempfile = "3"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "io-util"] }

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/ordns-core", "crates/ordns-zkp", "crates/ordns-node"]
+members = ["crates/ordns-core", "crates/ordns-zkp", "crates/ordns-node", "crates/ordns-eval"]
 exclude = ["guest"]
 
 [workspace.package]

@@ -143,6 +143,8 @@ struct Session {
     tokens: Vec<Vec<Token>>,
     /// Records verified at a checkpoint that may still be fresh.
     answers: HashMap<Name, (Option<Record>, Checkpoint)>,
+    /// When several readers last confirmed the newest checkpoint.
+    refreshed: Option<Instant>,
     /// Whether the cache on disk is behind.
     dirty: bool,
 }
@@ -217,6 +219,7 @@ impl Client {
             material,
             tokens,
             answers: HashMap::new(),
+            refreshed: None,
             dirty: false,
         };
         Ok(Client {
@@ -357,6 +360,7 @@ impl Client {
             .last
             .clone()
             .filter(|c| now().saturating_sub(c.body.commit_time) <= Self::manifest(s).params.freshness);
+        s.refreshed = fresh.is_some().then(Instant::now);
         fresh.ok_or(last_err)
     }
 
@@ -494,7 +498,12 @@ impl Client {
                 }
                 tokio::time::sleep(Duration::from_millis(400)).await;
             }
-            let min_height = self.refresh(s).await?.height();
+            // The lookup has usually just asked: once per lookup is enough.
+            let recent = s.refreshed.is_some_and(|t| t.elapsed() < Duration::from_secs(2));
+            let min_height = match &s.trust.last {
+                Some(cp) if attempt == 0 && recent => cp.height(),
+                _ => self.refresh(s).await?.height(),
+            };
             let readers =
                 shuffled(self.dir.replicas.clone()).into_iter().chain(shuffled(self.dir.validators.clone()));
             let readers: Vec<Peer> = readers.collect();

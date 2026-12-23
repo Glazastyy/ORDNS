@@ -63,6 +63,8 @@ fn transport() -> Arc<TransportConfig> {
     t.max_concurrent_uni_streams(VarInt::from_u32(0));
     t.max_idle_timeout(Some(Duration::from_secs(20).try_into().expect("fits")));
     t.keep_alive_interval(Some(Duration::from_secs(5)));
+    // Its probes would cost a short connection more than everything else.
+    t.mtu_discovery_config(None);
     Arc::new(t)
 }
 

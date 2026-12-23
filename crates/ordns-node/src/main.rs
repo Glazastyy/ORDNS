@@ -103,6 +103,9 @@ enum Cmd {
         /// Relays only: the gateway's `.public` file.
         #[arg(long)]
         gateway: Option<PathBuf>,
+        /// Accept a network whose proofs anyone can forge.
+        #[arg(long, env = "ORDNS_INSECURE_LAB_PROOFS")]
+        insecure_lab_proofs: bool,
     },
     /// Generate an Ed25519 key file and print its public key.
     Keygen { file: PathBuf },
@@ -217,7 +220,7 @@ struct Found {
     /// Evaluators should be configured with `tokens_required` as well.
     #[arg(long)]
     tokens_required: bool,
-    #[arg(long)]
+    #[arg(long, env = "ORDNS_INSECURE_LAB_PROOFS")]
     insecure_lab_proofs: bool,
 }
 
@@ -790,9 +793,13 @@ async fn main() -> Result<()> {
         Cmd::Ceremony(c) => ceremony_cmd(c).await?,
         Cmd::Found(f) => found_network(f)?,
         Cmd::Keygen { file } => println!("{}", hex::encode(new_key(&file)?.verifying_key().to_bytes())),
-        Cmd::NodeInit { role, file, listen, advertise, directory, gateway } => {
+        Cmd::NodeInit { role, file, listen, advertise, directory, gateway, insecure_lab_proofs } => {
             let gateway = gateway.map(|p| read_json::<PublicNode>(&p)).transpose()?.map(|g| g.peer);
             let n = create_node(&role, &file, listen, advertise.unwrap_or(listen), &directory, gateway)?;
+            NodeConfig::update(&file, |c| {
+                c.insecure_lab_proofs = insecure_lab_proofs;
+                Ok(insecure_lab_proofs)
+            })?;
             write_json(&beside(&file, "public"), &n, false)?;
             println!("{}", serde_json::to_string_pretty(&n)?);
         }
