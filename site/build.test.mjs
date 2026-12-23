@@ -41,6 +41,26 @@ test("the site is complete, light and free of scripts", () => {
     assert.ok(source.includes(`<caption>${t.caption.split("`")[0]}`), `table ${k} is not used`);
 });
 
+test("the worker", async () => {
+  // Node wants an attribute that says it is JSON; Wrangler does not need it.
+  const code = readFileSync(new URL("worker.mjs", import.meta.url), "utf8").replace(/^import .*$/m, "const site = {};");
+  const { respond } = await import(`data:text/javascript,${encodeURIComponent(code)}`);
+  const site = JSON.parse(files.get("site.json"));
+  const ask = (path, init) => respond(new Request(path.startsWith("/") ? `https://ordns.org${path}` : path, init), site);
+  const why = ask("/pt/por-que?x");
+  assert.equal(await why.text(), files.get("pt/por-que.html"));
+  assert.match(why.headers.get("Content-Security-Policy"), /default-src 'none'/);
+  const again = { headers: { "If-None-Match": `W/${why.headers.get("ETag")}` } };
+  assert.equal(ask("/pt/por-que", again).status, 304);
+  for (const ok of ["/", "/pt/", "/robots.txt", "/sitemap.xml"]) assert.equal(ask(ok).status, 200, ok);
+  for (const no of ["/x", "/pt/x", "/pt/404", "/site.json", "/__proto__", "/constructor", "//x"])
+    assert.equal(ask(no).status, 404, no);
+  assert.equal(ask("/pt").headers.get("Location"), "/pt/");
+  assert.equal(ask("http://www.ordns.org/pt/a?b").headers.get("Location"), "https://www.ordns.org/pt/a?b");
+  assert.equal(ask("/", { method: "POST" }).status, 405);
+  assert.equal(await ask("/", { method: "HEAD" }).text(), "");
+});
+
 test("another language, partly translated", () => {
   const dir = mkdtempSync(join(tmpdir(), "ordns-site-"));
   try {

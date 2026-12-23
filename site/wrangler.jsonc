@@ -2,17 +2,14 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "ordns-site",
   "compatibility_date": "2026-12-01",
-  // Only static files: no Worker code runs, so requests are free and there
-  // is nothing to attack.
-  "assets": {
-    "directory": "dist",
-    "html_handling": "auto-trailing-slash",
-    "not_found_handling": "404-page"
-  },
+  "main": "worker.mjs",
   "workers_dev": false,
   "preview_urls": false,
+  // ordns.org is a custom hostname (Cloudflare for SaaS) of this zone, hence
+  // routes instead of custom domains.
+  "account_id": "25e789adb7024710a1011d917a812ff1",
   "routes": [
-    { "pattern": "ordns.org", "custom_domain": true },
-    { "pattern": "www.ordns.org", "custom_domain": true }
+    { "pattern": "ordns.org/*", "zone_name": "glazastov.net" },
+    { "pattern": "www.ordns.org/*", "zone_name": "glazastov.net" }
   ]
 }

@@ -172,17 +172,20 @@ ${body}
     "sitemap.xml",
     `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `<url><loc>${site.origin}${u}</loc></url>`).join("\n")}\n</urlset>\n`,
   );
-  const hash = createHash("sha256").update(STYLE).digest("base64");
-  files.set(
-    "_headers",
-    `/*
-  Content-Security-Policy: default-src 'none'; style-src 'sha256-${hash}'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
-  X-Content-Type-Options: nosniff
-  Referrer-Policy: no-referrer
-  Strict-Transport-Security: max-age=31536000
-  Cache-Control: public, max-age=300, stale-while-revalidate=86400
-`,
-  );
+  const hash = (s) => createHash("sha256").update(s).digest("base64");
+  const headers = {
+    "Content-Security-Policy": `default-src 'none'; style-src 'sha256-${hash(STYLE)}'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "Strict-Transport-Security": "max-age=31536000",
+    "Cache-Control": "public, max-age=300, stale-while-revalidate=86400",
+  };
+  const types = { html: "text/html", txt: "text/plain", xml: "application/xml" };
+  const served = {};
+  for (const [name, body] of files)
+    served[name] = { type: `${types[name.split(".").pop()]}; charset=utf-8`, etag: `"${hash(body).slice(0, 22)}"`, body };
+  // What worker.mjs serves. The other files are the same pages, to look at.
+  files.set("site.json", JSON.stringify({ headers, files: served }));
   return { files, warnings };
 }
 

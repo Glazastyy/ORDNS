@@ -56,6 +56,7 @@ Termo
 
 ## Publicar
 
-`npm run deploy` testa, gera e envia para a Cloudflare Workers, só com arquivos estáticos. `wrangler.jsonc` liga
-`ordns.org` e `www.ordns.org`, e para isso o domínio precisa estar na mesma conta da Cloudflare. Com acesso a mais de uma
-conta, defina `CLOUDFLARE_ACCOUNT_ID`.
+`npm run deploy` testa, gera e envia para a Cloudflare Workers. As páginas vão dentro do próprio
+Worker (`worker.mjs`), que não busca nada em lugar nenhum. `ordns.org` e `www.ordns.org`
+são *custom hostnames* da zona `glazastov.net`, e por isso `wrangler.jsonc` usa rotas nessa zona, e não *custom domains*.
+No DNS de `ordns.org`, os dois nomes precisam apontar para `cf-proxy.glazastov.net`.
