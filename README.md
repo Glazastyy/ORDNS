@@ -36,6 +36,38 @@ ordns stub --listen 127.0.0.1:5353 &                        # DNS comum: dig @12
 ordns registrar revoke empresa.example
 ```
 
+`scripts/independent-network.sh target/release/ordns` mostra o caso sério: operadores que não confiam uns nos
+outros fundam uma rede, renovam a chave dos avaliadores e recuperam uma zona roubada.
+
+### Uma rede entre operadores independentes
+
+Ninguém chega a ver segredos alheios: só os arquivos `.public` circulam.
+
+1. Cada operador cria seu nó: `ordns node-init validator meu-no.json --listen ... --advertise ...`.
+2. Os avaliadores geram a chave global em conjunto: `ordns ceremony seat`, `plan` e `run`. Todos devem ver o
+   mesmo número de plano. Quem trapaceia é apontado pelo índice, e a cerimônia recomeça sem ele.
+3. `ordns keygen` cria chaves de governança; `ordns registrar init`, a chave de uma AR.
+4. `ordns found` monta o gênese e o `directory.json`. A confiança na rede começa por esse arquivo.
+5. Cada um roda `ordns node meu-no.json`.
+
+Mudanças posteriores são propostas assinadas pelo limiar de governança: `ordns governance set-evaluators`,
+`set-validators`, `set-governance`, `admit-issuer`, `remove-issuer` e `migrate-scope` gravam `proposal.json` se
+faltarem assinaturas, e `ordns governance sign` acrescenta as demais. Avaliadores acompanham o manifesto e apagam
+sozinhos as parcelas substituídas.
+
+### Privacidade ajustável
+
+| Opção | Efeito |
+|---|---|
+| `--oblivious` | Relay e gateway OHTTP, com tokens cegos no lugar do endereço para limitar avaliações |
+| `--private` | PIR de dois servidores: nenhuma réplica sabe qual objeto foi lido |
+| `--max-delay 600` | Atraso aleatório antes de publicar, contra correlação temporal |
+| `ordns cover --submissions` | Tráfego de cobertura em intervalos aleatórios |
+| `--cache-key /outro/volume/k` | Chave do cache local cifrado fora do disco do cache |
+
+O gateway junta submissões numa janela e as solta embaralhadas. Com `ORDNS_PASSPHRASE` definida, os arquivos
+secretos (nós, zonas, AR, governança) são gravados cifrados com Argon2id e AES-256-GCM-SIV.
+
 ### Provas de conhecimento zero reais
 
 Sem `--insecure-lab-proofs`, a rede exige provas da zkVM RISC Zero. Todos os nós sabem **verificá-las**; para
@@ -64,6 +96,8 @@ conhecida. Ele não vaza credenciais, mas qualquer um pode forjá-lo. Um nó só
 | `crates/ordns-core` | Núcleo determinístico: nomes, CBOR estrito, tVOPRF, DKG, registros, árvore de Merkle esparsa, manifesto e a relação `R(u, w)` |
 | `guest` | Programa provado em zero-knowledge: chama `ordns_core::relation::run`, o mesmo código usado nativamente |
 | `crates/ordns-zkp` | Provadores e verificadores; ELF do guest e seu image ID |
+| `crates/ordns-eval` | Medições sob rede de longa distância emulada; resultados em [`docs/avaliacao.md`](docs/avaliacao.md) |
+| `vectors` | Vetores de teste para outras implementações, conferidos por um teste |
 | `crates/ordns-node` | Estado, consenso, armazenamento, QUIC, papéis da rede, cliente, stub DNS e o binário `ordns` |
 
 ## Da especificação ao código
@@ -72,12 +106,13 @@ conhecida. Ele não vaza credenciais, mas qualquer um pode forjá-lo. Um nó só
 |---|---|
 | 3.2 Nomes canônicos e CBOR determinístico | `name.rs`, `cbor.rs` |
 | 4 Credenciais, emissores | `publish.rs`, `zone.rs` (`Registrar`) |
-| 5 tVOPRF 4 de 7, DLEQ, derivações | `tvoprf.rs`, conferido com os vetores da RFC 9497 |
+| 5 tVOPRF 4 de 7, DLEQ, derivações, tokens | `tvoprf.rs`, conferido com os vetores da RFC 9497; `tokens.rs` |
 | 6 `Record`, `Envelope`, preenchimento, AES-256-GCM-SIV | `types.rs`, `record.rs` |
 | 7 Relação NIZK e quotas | `relation.rs` |
 | 8 Mapas autenticados, checkpoints, BFT, snapshots | `smt.rs`, `log.rs`, `state.rs`, `consensus.rs`, `node.rs` |
-| 9 Resolução, OHTTP, PIR, stub | `client.rs`, `roles.rs`, `pir.rs`, `stub.rs` |
-| 10 Revogação, transferência, rotação | `relation.rs`, `dkg.rs`, `manifest.rs` |
+| 9 Resolução, OHTTP, lotes, cobertura, PIR, stub | `client.rs`, `roles.rs`, `pir.rs`, `stub.rs` |
+| 10 Revogação, recuperação, rotação, DKG em rede | `relation.rs`, `zone.rs`, `dkg.rs`, `ceremony.rs`, `setup.rs`, `manifest.rs` |
+| 12.2 e 15 Avaliação experimental | `ordns-eval`, `docs/avaliacao.md` |
 | Tabela 7 Ensaios adversariais | `ordns-core/tests`, `ordns-node/tests` |
 
 ### Decisões onde a especificação deixa margem
@@ -90,7 +125,12 @@ conhecida. Ele não vaza credenciais, mas qualquer um pode forjá-lo. Um nó só
 - **Mudança de configuração:** manifesto assinado pela governança anterior e finalizado pelos validadores
   anteriores; vale a partir da altura seguinte.
 - **Revogado não é inexistente:** o cliente devolve o erro `REVOKED`, e o stub, `SERVFAIL`.
-- **Métodos além da Tabela 6:** `MANIFESTS`, `REVOCATIONS`, `LOG_CONSISTENCY`, `SNAPSHOT_MANIFEST`, `PIR_*`.
+- **Validade máxima de credenciais (400 dias):** imposta dentro da prova. É o que permite aos validadores
+  esquecer uma revogação sem conhecer a credencial: depois desse prazo, ela não valeria de qualquer modo.
+- **Propagação:** cada altura é empurrada a quatro vizinhos sorteados entre os nós do diretório e os descobertos
+  na rede; a consulta periódica cobre o que se perder. Dados inválidos silenciam a origem por um minuto.
+- **Métodos além da Tabela 6:** `MANIFESTS`, `REVOCATIONS`, `LOG_CONSISTENCY`, `SNAPSHOT_MANIFEST`, `PIR_*`,
+  `ANNOUNCE`, `PEERS`, `TOKENS`, `COVER`, `CEREMONY`.
 
 ## Limites
 
@@ -99,19 +139,22 @@ conhecida. Ele não vaza credenciais, mas qualquer um pode forjá-lo. Um nó só
   mudar o resumo do envelope.
 - **Conhecimento zero depende do RISC Zero.** Usa-se só o recibo sucinto, porque o composto revelaria o número
   de segmentos e resumos da memória intermediária. O tempo de geração da prova é um canal lateral local.
-- **DKG:** a aritmética (Feldman com prova de posse, e resharing) está completa, mas `devnet init` a executa em
-  um só processo. Falta a cerimônia em rede, com broadcast e canais confidenciais.
-- **Fora desta versão:** tokens cegos de avaliação (EVAL recusa tokens; há limite por endereço), cache cifrado em
-  disco (o cache é só em memória), agregação em lotes e tráfego de cobertura, delegação, curingas, SRV e NAPTR.
-- **Revogações nunca são podadas:** os validadores não conhecem a validade da credencial revogada.
-- **Chaves em arquivos** com permissão 0600. Não há integração com HSM.
+- **Cerimônias abortam em vez de se curar:** o participante desonesto é identificado, e os demais recomeçam sem
+  ele. Não há fase de queixas que termine a mesma cerimônia.
+- **Sem HSM:** chaves ficam em arquivos com permissão 0600, opcionalmente cifrados por senha.
+- **A lista de revogações é baixada inteira** quando muda, e não por diferenças.
+- **Cobertura e atraso dependem de uso:** com poucos publicadores, um lote esconde pouco. O tempo até o recibo e o
+  volume total ainda são visíveis para quem observa o cliente.
+- **Fora da v0.1 por decisão da própria especificação:** delegação, curingas, SRV, NAPTR e DNAME.
 - **PIR** é a linha de base linear da especificação: cada consulta percorre a base inteira em duas réplicas.
 
 ## Desenvolvimento
 
 ```sh
 cargo test --workspace                         # inclui redes completas sobre QUIC
+cargo run --release -p ordns-eval -- all       # medições; alguns minutos
 cargo run --release -p ordns-zkp --features prove --example prove_bench
+UPDATE_VECTORS=1 cargo test -p ordns-core --test vectors
 guest/build.sh && UPDATE_GUEST_ID=1 cargo test -p ordns-zkp --test image_id
 ```
 
