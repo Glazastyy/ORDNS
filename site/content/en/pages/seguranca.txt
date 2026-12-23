@@ -1,0 +1,89 @@
+The properties described on this page are design objectives, exercised by automated tests. No external audit has been carried out.
+
+# Adversary model
+
+The adversary can:
+
+- operate any number of replicas and copy the database and the history;
+- delay, omit, repeat and modify messages;
+- look up names as a regular client;
+- hold legitimate credentials for its own zones;
+- control up to `f` of `3f + 1` validators;
+- control fewer than `t` evaluators in the same epoch.
+
+Observation of the entire network, decisions of the registration authority within its competence and compromise of the user's or holder's equipment are outside the model.
+
+# Intended properties
+
+- Confidentiality of the catalogue: a holder of the database cannot test names without the participation of the evaluators.
+- Unlinkability: published data does not relate objects of the same zone. Timing correlation is addressed in [Privacy](page:privacidade#publication).
+- Authorization: changing a name requires a valid credential that covers it.
+- Integrity: replicas can neither alter records nor falsely deny their existence.
+- Freshness: the client rejects a state older than 60 seconds or earlier than the last one observed.
+- Availability: service continues when part of the operators fail, within the limits of each committee.
+
+# Consequences of compromise
+
+{table:compromissos}
+
+# Committee composition
+
+The evaluators' threshold is effective only if the shares cannot be obtained together. Evaluators hosted at the same provider, administered by the same organization or subject to the same jurisdiction must be regarded as a single point of failure. Diversity of organizations, jurisdictions, providers and operating systems is recommended. The same criterion applies to validators.
+
+Periodic renewal of the shares limits the accumulation of compromised ones, as shares from different epochs cannot be combined.
+
+The compromise of four shares of the same epoch exposes to dictionary attack every copy of the database already obtained. Replacing the global key protects only the objects published after it.
+
+# Tested attacks
+
+{table:ensaios}
+
+Each row corresponds to automated tests run on every change to the code, to a measurement, or to both.
+
+# Known limitations
+
+## Concurrency between proofs and revocations
+
+A proof is anchored to a recent state and becomes invalid if the revocation list changes before its inclusion. With proofs that take more than one hour and several revocations per day in the network, a publisher may have to redo them repeatedly. The problem worsens with the size of the network. Correcting it requires a change to the proven relation.
+
+## Search for predictable names
+
+An attacker with many addresses can test candidates at the evaluators. Rate limits raise the cost of the attack and do not prevent it.
+
+## Lookups of random names
+
+Sending a large number of nonexistent subdomains consumes evaluator processing. The limit per origin restrains the attack and may affect users who share the attacker's address.
+
+## Selective refusal
+
+A replica can refuse specific indices. If every replica reachable by the client does so, resolution ends in an error.
+
+## Isolated client
+
+A client without a previous state and with access only to an attacker's nodes may receive a state up to 60 seconds old, or older if the attacker also controls the client's clock.
+
+## Distribution of the network file
+
+Verification starts from the `directory.json` file. Replacing it directs the client to another network. The file must be distributed over an authenticated channel.
+
+## Key storage
+
+Keys are kept in files with permissions restricted to the owner, which can be encrypted with a passphrase. Hardware security modules are not supported.
+
+## Quantum computers
+
+See [Cryptography](page:criptografia#quantum-computers).
+
+# Pending proofs
+
+- Security reduction of the threshold pseudorandom function against an active, adaptive adversary.
+- Proof that the proven relation corresponds to the intended authorization.
+- Formal analysis of metadata leakage.
+
+# Dependencies
+
+The cryptographic primitives come from public libraries. The dependencies of version 0.1 were examined with `cargo audit` and `govulncheck`. Vulnerabilities in code that the program does not reach are recorded as exceptions, with the corresponding justification.
+
+# Reporting vulnerabilities
+
+Vulnerabilities must be reported privately to the maintainers of the repository, with steps to reproduce them, before any disclosure.

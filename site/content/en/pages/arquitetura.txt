@@ -1,0 +1,110 @@
+# Separation of functions
+
+The system distinguishes three functions that in the DNS usually fall to the same operator:
+
+1. attesting who holds a name;
+2. verifying that a change was authorized;
+3. storing and serving the records.
+
+The registration authority performs the first and knows the holder. Validators and replicas perform the other two without access to the name.
+
+# Planes
+
+    administrative plane     registration authority ──credential──▶ holder
+                                                                      │
+    cryptographic plane      evaluators ◀──blinded points──▶ holder and clients
+                             validators ◀──object + proof── holder
+                                  │
+                                  │ signed checkpoints and changes
+                                  ▼
+    distribution plane       replica ◀─▶ replica ◀─▶ replica
+                                  ▲
+                                  │ lookups by index (direct or via relay)
+                                clients
+
+The unit of the distribution plane is the object, which corresponds to one name. The public fields of an object do not indicate the zone it belongs to.
+
+# Roles
+
+The duties of each role are listed in [Operation](page:como-funciona#participants). An organization may perform more than one role, subject to three restrictions: evaluators must be independent of each other, validators likewise, and the relay and gateway of one lookup must have different operators. Running a replica is open to anyone and requires no admission.
+
+# Replicated state
+
+Each replica holds in full:
+
+- records: a map from index to encrypted envelope;
+- spent nullifiers: values that prevent reuse of a quota unit;
+- revocations: identifiers of revoked credentials;
+- issuers: admitted registration authorities and their scopes;
+- manifest: the network configuration, signed by governance;
+- history: an append-only log with the digest of each change.
+
+The maps are sparse Merkle trees of 256 levels, in which empty subtrees have a known digest. The history permits a proof that one state extends an earlier one, as in certificate transparency logs (RFC 9162).
+
+# Checkpoints
+
+The checkpoint of a height contains the network identity, the height, the digest of the previous checkpoint, the time, the digest of the configuration, the generation of the global key, the roots of the maps, the root of the history and the digest of the changes. It is valid with signatures from more than two thirds of the validators (3 of 4 in the laboratory profile).
+
+The initial network file and one valid checkpoint suffice to verify the answer of any replica.
+
+# Consensus
+
+Validators run a Byzantine fault tolerant protocol of the Tendermint family, with immediate finality. A committee of `3f + 1` members tolerates `f` members with arbitrary behaviour.
+
+Before voting on a height, the validator checks, for each change:
+
+- format, size and version;
+- the age of the proof's anchor, and that the issuer and revocation lists have not changed since the anchor;
+- that the quota nullifier has not been used;
+- the version sequence: creation only at an empty position, update only with the next number and the digest of the version in force;
+- the zero-knowledge proof.
+
+Of two concurrent changes to the same index, one is accepted. The other is refused, and its publisher must read the state and repeat the operation.
+
+# Distribution
+
+Each height is sent to four neighbours drawn from the nodes in the network file and those discovered in operation. A periodic query recovers missed heights. Received data is verified before use, and a node that sends invalid data is ignored for one minute.
+
+The system does not use a distributed hash table. A full replica answers for any index locally.
+
+# Joining as a replica
+
+1. Load the network file, with the genesis and the points of contact.
+2. Obtain the latest checkpoint from several nodes and verify its signatures and age.
+3. Download the state in chunks, each with its digest.
+4. Rebuild the trees and compare the roots with those of the checkpoint.
+5. Apply later changes in order.
+
+The replica starts answering lookups after the last step. A mismatch in any check stops the process.
+
+# Transport and encoding
+
+Communication uses QUIC with TLS 1.3. Messages are encoded in deterministic CBOR (RFC 8949), with a single representation for each structure; the decoder rejects alternative forms, unknown fields and sizes above the limit. The oblivious mode uses oblivious HTTP.
+
+# Manifest
+
+The manifest defines the evaluators and the threshold, the validators, the issuers and their scopes, the governance keys, the migrated scopes, the identifier of the proof program and the network parameters. Changing it requires the threshold of signatures of the governance in force and finalization by the validators in force, and takes effect at the next height.
+
+Clients verify the sequence of manifests from the genesis, and can thereby follow the replacement of committees.
+
+# Parameters
+
+{table:parametros}
+
+# Scale
+
+The state in version 0.1 is a single one, without partitioning. The following limits result from that choice.
+
+The limit of 16 publications per height, with one height every 5 seconds, amounts to 3.2 publications per second, or 1.9 million per week. As the maximum lifetime of a record is 7 days, this is also the approximate number of names that a network with the default parameters can maintain. The limit per height is configurable and is bounded by the time needed to verify proofs.
+
+Disk space grows with the number of active names. The values below, from the specification, exclude indices and proofs:
+
+{table:armazenamento}
+
+Each publication with a real proof adds about 223 KB to the transaction log.
+
+Partitioning by index range is a possible extension and is not implemented.
+
+# Implementation
+
+The nodes and the client are written in Rust. The module containing name handling, encoding, cryptography and the authorization relation is compiled both for the nodes and for the virtual machine in which proofs are generated. The CoreDNS plugin is written in Go.

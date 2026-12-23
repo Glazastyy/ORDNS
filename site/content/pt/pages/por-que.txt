@@ -1,82 +1,53 @@
-Esta página explica a motivação do projeto: o que o DNS faz bem, que problema ele não se propôs a resolver, por que as soluções existentes cobrem só parte dele e que caminho o ORDNS escolheu.
+# Visibilidade das zonas no DNS
 
-# O DNS deu certo
+O DNS foi proposto em 1983 (RFC 882 e 883) e recebeu a especificação vigente em 1987 (RFC 1034 e 1035). A especificação não previa autenticação nem confidencialidade. A autenticação dos registros foi acrescentada pelo DNSSEC, cuja adoção é parcial; a confidencialidade do transporte, por DNS sobre TLS, HTTPS e QUIC.
 
-O DNS foi descrito em 1983 e tomou a forma atual em 1987. Ele traduz nomes que pessoas lembram em endereços que máquinas usam, e faz isso trilhões de vezes por dia. Acertou em duas coisas difíceis. A primeira é a **divisão administrativa**: cada organização cuida do próprio pedaço do espaço de nomes, sem pedir licença a um centro a cada alteração. A segunda é o **cache**: a maioria das perguntas é respondida perto de quem pergunta.
+O conteúdo das zonas permanece visível a quem as hospeda. Um provedor de DNS secundário recebe a zona completa por transferência, e a invasão de qualquer um dos servidores autoritativos a expõe por inteiro.
 
-O ORDNS não tenta substituir essas ideias. Ele mantém a hierarquia dos nomes, os registros que cobram pelos domínios, as regras de titularidade e o cache. A crítica é a outra coisa.
+O registro individual é público, no sentido de que qualquer pessoa que conheça o nome pode consultá-lo. A relação completa de nomes recebe tratamento diferente: servidores bem configurados recusam transferências de zona a terceiros. O ORDNS se ocupa dessa relação, chamada aqui de catálogo.
 
-# O que ficou de fora
+# Informação contida no catálogo
 
-O DNS nasceu em uma rede pequena, de instituições que se conheciam. Três propriedades não estavam na lista de exigências:
+Nomes de host descrevem a infraestrutura e os negócios da organização:
 
-- **Autenticidade.** As respostas originais não eram assinadas. O DNSSEC corrigiu isso, com adoção parcial.
-- **Privacidade de quem pergunta.** As consultas viajavam às claras. DNS sobre TLS e sobre HTTPS corrigiram o trajeto até o resolvedor.
-- **Privacidade do catálogo.** Quem hospeda uma zona a vê por inteiro. Essa continua, em geral, sem resposta.
+- `vpn`, `citrix` e `jenkins-antigo` indicam pontos de acesso;
+- `homolog-pagamentos` e `api-v3-beta` indicam sistemas em desenvolvimento, em geral menos protegidos que os de produção;
+- `fulano.servico.example` identifica um cliente do serviço;
+- `fusao-acme` antecipa um negócio não divulgado.
 
-A terceira é a menos discutida. Costuma-se dizer que "o DNS é público, então não há segredo". Isso mistura duas coisas. Cada **resposta** é pública: quem sabe o nome pode perguntar. Mas a **lista completa** de nomes não foi feita para circular. É por isso que transferências de zona são bloqueadas para estranhos em quase todo servidor bem configurado.
+A enumeração de subdomínios é etapa usual de testes de invasão e de ataques. Uma cópia da zona a torna desnecessária.
 
-# Por que a lista importa
+# Replicação e confidencialidade
 
-A lista de nomes de uma organização descreve a organização. Alguns exemplos do que se lê em uma zona:
+A disponibilidade de um serviço de nomes aumenta com o número de réplicas e com a diversidade de operadores e localizações. No DNS, cada réplica integral adicional é também um ponto de exposição do catálogo, o que leva as organizações a restringir a hospedagem a poucos provedores de confiança. O ORDNS foi projetado para eliminar essa dependência entre número de réplicas e exposição.
 
-- `vpn`, `citrix`, `jenkins-antigo`: por onde entrar.
-- `homolog-pagamentos`, `api-v3-beta`: o que está sendo construído, e onde a proteção costuma ser mais fraca.
-- `cliente-fulano.servico.example`: quem são os clientes.
-- `fusao-acme`: um negócio que ainda não foi anunciado.
-- `denuncia`, `abrigo-norte`: serviços cuja simples existência é sensível.
+# Insuficiência do hash de nomes
 
-Mapear subdomínios é uma etapa de rotina em testes de invasão, e também em invasões. Um atacante com a zona completa pula essa etapa.
+Uma solução imediata seria indexar os registros pelo hash do nome. O NSEC3 (RFC 5155) faz isso para negação de existência, e a experiência com ele mostra a limitação do método: nomes de host têm baixa entropia. De posse dos hashes, o atacante calcula os de um dicionário de candidatos e compara. Em ensaio do projeto, um núcleo de processador testou mais de 1,5 milhão de nomes por segundo contra NSEC3 e recuperou os 128 nomes da zona de teste.
 
-# A replicação piora o problema
+O sal do NSEC3 é público, portanto conhecido do atacante. O aumento do número de iterações eleva o custo na mesma proporção para o atacante e para os resolvedores; a RFC 9276 recomenda zero iterações adicionais.
 
-Para um sistema de nomes ser robusto, convém ter muitas cópias, em muitos lugares, com operadores diferentes. No DNS tradicional, cada cópia integral é mais um lugar de onde a zona pode vazar. **Disponibilidade e discrição puxam em direções opostas**: ou se confia a zona a poucos, ou se aceita que muitos a vejam.
+A limitação independe da função escolhida. Se um nome pode ser resolvido apenas com a cópia do banco e com informação pública, o mesmo procedimento serve para testar candidatos localmente, sem registro e sem limite de taxa. Impedir o ataque exige que a resolução dependa de um valor ausente da cópia.
 
-O ORDNS parte dessa tensão. A pergunta que deu origem ao projeto é: dá para ter **réplicas integrais abertas a qualquer operador** sem que nenhuma delas saiba o que replica?
+# Solução adotada
 
-# Por que cifrar a conexão não basta
+Esse valor é uma chave secreta repartida entre avaliadores independentes, gerada de forma distribuída, de modo que nenhum participante a conhece por inteiro. O cálculo do índice de um nome requer a participação de um número mínimo deles (4 de 7 no perfil atual). O protocolo é oblíquo: o avaliador opera sobre um valor cegado e não obtém o nome nem o resultado.
 
-DNS sobre HTTPS (DoH) e sobre TLS (DoT) cifram o caminho entre você e o resolvedor. Isso impede que o provedor de internet ou a rede do café leiam as perguntas. Mas o resolvedor, na outra ponta, decifra tudo: ele sabe quem você é e o que perguntou. A confiança mudou de lugar. O Oblivious DoH separa o endereço da pergunta em dois intermediários, o que é um avanço real para quem consulta, mas o resolvedor ainda lê a pergunta, e os servidores autoritativos ainda têm as zonas às claras.
+O teste de um dicionário passa então a exigir uma interação de rede por candidato com quatro operadores, cada um com seu limite de taxa. Nomes previsíveis, como `www`, continuam sujeitos a descoberta por consulta direta. A proteção alcança a enumeração do catálogo a partir de cópias do banco.
 
-# Por que assinar não basta
+# Autorização de escrita
 
-O DNSSEC garante que a resposta é autêntica. Não foi feito para esconder nada, e em um ponto chegou a revelar mais. Para provar que um nome não existe, o NSEC mostra os dois nomes vizinhos que existem, e percorrendo os vizinhos obtém-se a zona inteira. O NSEC3 trocou os nomes pelos seus hashes, o que nos leva ao ponto seguinte.
+Os validadores desconhecem o nome a que se refere uma alteração e precisam, ainda assim, rejeitar alterações feitas por terceiros. O publicador apresenta uma prova de conhecimento zero de que possui credencial emitida por autoridade admitida na rede, para uma zona que contém o nome correspondente ao índice, e de que a chave da zona autorizou a alteração. A verificação da prova não revela o nome, a zona, o titular ou a autoridade.
 
-# Por que um hash não basta
+# Relação com nomes em blockchain
 
-A ideia mais natural é guardar cada registro sob o hash do nome, em vez do nome. O servidor vê `8f3a...` e não `vpn.empresa.example`. Parece bom e não funciona, por um motivo que não depende da qualidade do hash.
+Namecoin, ENS e Handshake registram nomes sem autoridade central. Para isso criam espaços de nomes próprios e mantêm o registro em um livro público. O ORDNS usa consenso entre validadores conhecidos, mantém o espaço de nomes atual e as autoridades de registro, com os respectivos procedimentos de disputa e recuperação, e cifra o conteúdo. Não há moeda nem taxa por operação.
 
-Nomes não são senhas longas e aleatórias: são palavras curtas e previsíveis. Quem tem a lista de hashes calcula o hash de `www`, `mail`, `vpn` e de milhões de outros candidatos, e compara. Na nossa medição, um único núcleo de processador testou **mais de um milhão e meio de nomes por segundo** contra NSEC3, e recuperou todos os nomes do ensaio. Um sal público não ajuda, porque o atacante também o conhece. Um hash lento apenas encarece a conta, para ele e para todos.
+# Custos
 
-Há um argumento geral por trás disso. **Se qualquer pessoa consegue resolver um nome usando só a cópia do banco e informação pública, então qualquer pessoa consegue testar um dicionário inteiro contra essa cópia**, sem que ninguém veja e sem limite de velocidade. Resolver é testar. Não há hash, sal ou truque local que escape: é preciso que falte à cópia algum ingrediente que só exista fora dela.
+- A primeira resolução de um nome requer comunicação com quatro avaliadores. No ambiente emulado, a mediana foi de 216 ms, ante 175 ms do DNSSEC.
+- A geração da prova de publicação leva mais de uma hora em processador comum.
+- A segurança do catálogo depende de que menos de quatro avaliadores sejam comprometidos na mesma época, o que requer um comitê de organizações independentes.
+- O número de componentes é maior que o de uma instalação DNS, com o aumento correspondente da superfície de falhas.
 
-# O ingrediente que falta
-
-O ORDNS põe esse ingrediente em uma chave secreta que nunca existe inteira em lugar nenhum. Ela é repartida entre avaliadores independentes. Para transformar um nome em índice, o cliente precisa da ajuda de alguns deles, 4 de 7 no perfil atual. Eles ajudam às cegas: recebem um valor embaralhado, devolvem outro, e não aprendem que nome era.
-
-Com isso, o ataque de dicionário deixa de ser local. Testar um nome passa a exigir uma conversa pela rede com vários operadores, que podem limitar o ritmo. O atacante sai de milhões de tentativas por segundo, invisíveis, para o que a cota permitir, à vista de todos.
-
-Vale ser exato sobre o que isso **não** faz. Quem adivinha um nome pode consultá-lo, porque essa é a função de um sistema de nomes público. O ORDNS não esconde que `www.empresa.example` existe de quem pergunta por `www.empresa.example`. Ele impede que a posse de uma cópia revele tudo de uma vez.
-
-# E a escrita?
-
-Resolvida a leitura, surge o outro lado. Se os servidores não sabem de que nome se trata, como impedem que um estranho altere o registro de outra pessoa? No DNS comum, o servidor confere se você é o dono da zona. Aqui, ele não sabe que zona é.
-
-A saída é a **prova de conhecimento zero**. O dono apresenta uma demonstração matemática com este conteúdo: "tenho uma credencial válida, emitida por uma autoridade reconhecida, para uma zona que contém o nome correspondente a este índice, e autorizo esta mudança". Os validadores verificam a demonstração e não aprendem o nome, a zona, o dono nem qual autoridade emitiu a credencial.
-
-# Por que não uma blockchain de nomes
-
-Sistemas como Namecoin e ENS também distribuem nomes, e resolvem outro problema: ter nomes **sem autoridade de registro**. Para isso criam um espaço de nomes novo, vendem os nomes por conta própria e guardam tudo em um livro público, onde o catálogo fica exposto por construção.
-
-O ORDNS faz o contrário nos dois pontos. Mantém as autoridades que já existem, com seus defeitos e suas virtudes, inclusive a capacidade de resolver disputas e recuperar domínios roubados. E esconde o catálogo. Ele usa consenso entre validadores, que é uma técnica comum às blockchains, mas não tem moeda, taxa por operação nem mineração.
-
-# O preço
-
-Nada disso sai de graça, e o projeto prefere dizer o preço antes de dizer as vantagens:
-
-- Um nome nunca consultado exige uma conversa com vários avaliadores. É mais lento que o DNS.
-- Publicar exige gerar uma prova pesada. Hoje leva de dezenas de minutos a mais de uma hora em um computador sem placa gráfica.
-- O sistema é mais complexo, e complexidade é risco.
-- Aparecem novos participantes, avaliadores e validadores, e o sistema depende de que a maioria deles não se junte contra você.
-
-Se esse preço compensa depende do uso. A página [Para que serve](page:para-que) trata disso.
+As medições completas estão em [Desempenho](page:desempenho).

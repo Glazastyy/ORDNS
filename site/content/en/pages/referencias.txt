@@ -1,0 +1,48 @@
+# DNS
+
+- [RFC 1034](https://www.rfc-editor.org/rfc/rfc1034): DNS concepts.
+- [RFC 1035](https://www.rfc-editor.org/rfc/rfc1035): implementation and message format.
+- [RFC 4033](https://www.rfc-editor.org/rfc/rfc4033): introduction to DNSSEC.
+- [RFC 5155](https://www.rfc-editor.org/rfc/rfc5155): NSEC3.
+- [RFC 9276](https://www.rfc-editor.org/rfc/rfc9276): guidance on NSEC3 parameters.
+- [RFC 5936](https://www.rfc-editor.org/rfc/rfc5936): zone transfer.
+- [RFC 8945](https://www.rfc-editor.org/rfc/rfc8945): TSIG.
+- [RFC 5890](https://www.rfc-editor.org/rfc/rfc5890): internationalized names.
+
+# Query privacy
+
+- [RFC 7858](https://www.rfc-editor.org/rfc/rfc7858): DNS over TLS.
+- [RFC 8484](https://www.rfc-editor.org/rfc/rfc8484): DNS over HTTPS.
+- [RFC 9250](https://www.rfc-editor.org/rfc/rfc9250): DNS over QUIC.
+- [RFC 9230](https://www.rfc-editor.org/rfc/rfc9230): Oblivious DNS over HTTPS.
+- [RFC 9156](https://www.rfc-editor.org/rfc/rfc9156): query minimization.
+- [RFC 9458](https://www.rfc-editor.org/rfc/rfc9458): Oblivious HTTP.
+- [RFC 9576](https://www.rfc-editor.org/rfc/rfc9576): Privacy Pass architecture.
+
+# Other name systems
+
+- [RFC 9498](https://www.rfc-editor.org/rfc/rfc9498): GNU Name System.
+- S. Goldberg et al., NSEC5: Provably Preventing DNSSEC Zone Enumeration, NDSS 2015.
+
+# Cryptography
+
+- [RFC 9497](https://www.rfc-editor.org/rfc/rfc9497): oblivious pseudorandom functions.
+- [RFC 9496](https://www.rfc-editor.org/rfc/rfc9496): ristretto255.
+- [RFC 9380](https://www.rfc-editor.org/rfc/rfc9380): hashing to elliptic curves.
+- [RFC 5869](https://www.rfc-editor.org/rfc/rfc5869): HKDF.
+- [RFC 8032](https://www.rfc-editor.org/rfc/rfc8032): Ed25519.
+- [RFC 8452](https://www.rfc-editor.org/rfc/rfc8452): AES-GCM-SIV.
+- [RFC 8949](https://www.rfc-editor.org/rfc/rfc8949): CBOR.
+- [ePrint 2024/1455](https://eprint.iacr.org/2024/1455): Threshold PAKE with Security against Compromise of all Servers.
+- [ePrint 2017/1142](https://eprint.iacr.org/2017/1142): SealPIR.
+- B. Chor, O. Goldreich, E. Kushilevitz and M. Sudan, Private Information Retrieval, FOCS 1995.
+
+# Consensus, history and transport
+
+- M. Yin et al., HotStuff: BFT Consensus with Linearity and Responsiveness, PODC 2019.
+- [RFC 9162](https://www.rfc-editor.org/rfc/rfc9162): certificate transparency.
+- [RFC 9000](https://www.rfc-editor.org/rfc/rfc9000): QUIC.
+
+# Project
+
+- ORNS: Resolução de Nomes com Replicação Oblíqua e Estado Verificável, research specification 0.1, 21 December 2026, in Portuguese. Not peer reviewed.

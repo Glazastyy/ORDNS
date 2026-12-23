@@ -1,0 +1,109 @@
+Procedure for founding and administering a network among independent operators. Each operator generates its secrets locally and distributes only files with the `.public` extension. The script `scripts/independent-network.sh` runs the steps on a single machine, with laboratory proofs.
+
+# Committees
+
+{table:comites}
+
+The examples on this page use a threshold of 3 evaluators in 4. Larger committees tolerate more failures and increase latency.
+
+# Creating the nodes
+
+    ordns node-init evaluator my-node.json --listen 0.0.0.0:7400 --advertise 192.0.2.1:7400
+
+The roles are `evaluator`, `validator`, `replica`, `relay` and `gateway`. The file `my-node.json` is secret; `my-node.json.public` is sent to the other operators. Creating a relay requires the `.public` file of the corresponding gateway.
+
+# Key generation ceremony
+
+    ordns ceremony seat my-seat --listen 0.0.0.0:7500 --advertise 192.0.2.1:7500
+    ordns ceremony plan network.plan a.public b.public c.public d.public --network-id my-network --threshold 3
+    ordns ceremony run network.plan my-seat my-node.json set.json
+
+The participants assemble the plan with the files in the same order and compare the plan identifier over an independent channel. The `run` command must be executed by all of them at the same time. A participant that sends inconsistent data is identified by its index, and the ceremony has to be repeated without it.
+
+At the end, each evaluator's share is in the file of its node, and all of them have the same public set.
+
+# Governance and authority keys
+
+    ordns keygen governance-1.key
+    ordns registrar init authority.json --network-id my-network
+
+Each member of the governance generates its own key. The threshold must prevent a decision by a single member and tolerate the loss of at least one key, such as 2 of 3 or 5 of 8.
+
+# Foundation
+
+    ordns found directory.json --network-id my-network \
+      --evaluators set.json \
+      --node node-a.json.public --node node-b.json.public \
+      --issuer AUTHORITY_KEY:example \
+      --governance-key KEY_1 --governance-key KEY_2 --governance-key KEY_3 \
+      --governance-threshold 2
+
+The `--node` option is repeated for each node, with the evaluators in the order of the ceremony.
+
+The file `directory.json` is public and is the clients' root of trust. It must be distributed over a channel that permits verification of its authenticity.
+
+# Execution
+
+    ordns node my-node.json
+
+Heights begin to be finalized once there is a quorum of validators. The `ordns status` command displays the state of the nodes.
+
+# Configuration changes
+
+Changes are proposals subject to the signature threshold of the governance in force:
+
+    ordns governance migrate-scope example --key governance-1.key
+    ordns governance show proposal.json
+    ordns governance sign proposal.json --key governance-3.key
+
+When signatures are insufficient, the first command writes `proposal.json`. Each member examines the proposal with `show` and signs it. Once the threshold is reached, the proposal is sent to the validators.
+
+{table:governanca}
+
+# Share renewal
+
+    ordns ceremony plan renewal.plan a2.public b2.public c2.public d2.public \
+      --network-id my-network --threshold 3 --reshare set.json
+    ordns ceremony run renewal.plan my-seat-2 my-node.json set-2.json
+    ordns governance set-evaluators set-2.json --key governance-1.key
+
+The global key is kept, and records do not have to be republished. Evaluators erase the previous shares when the change takes effect. Renewal must be periodic, and is also required when an operator leaves or a compromise is suspected.
+
+Backups of the node file contain the previous share and must be destroyed.
+
+# Global key replacement
+
+A ceremony without `--reshare`, with a higher value of `--generation`, generates a new global key. Every index changes, and each holder must run `ordns zone renew` during the transition. The operation is intended for compromise of the key.
+
+# Zone recovery
+
+The recovery key is generated when the zone is created and must be kept offline:
+
+    ordns zone init zone.json company.example --recovery recovery.json
+
+If the zone key is lost or compromised:
+
+    ordns zone recover recovery.json new-zone.json
+    ordns registrar recover new-zone.json.request --out grant.json --registrar authority.json
+    ordns zone install new-zone.json grant.json
+
+The authority revokes the previous credential and issues the new one. The holder republishes the records.
+
+# Adding a replica
+
+    ordns node-init replica replica.json --listen 0.0.0.0:7400 --advertise 198.51.100.4:7400
+    ordns node replica.json
+
+The replica announces itself to the network, downloads and verifies the state, and starts answering lookups. No authorization from the governance is needed.
+
+# File protection
+
+Secret files are created with permissions restricted to the owner. With the variable `ORDNS_PASSPHRASE` set, they are encrypted under a key derived from the passphrase by Argon2id. Hardware security modules are not supported.
+
+# Monitoring
+
+- Height of each node, by `ordns status`, and the difference between nodes.
+- Clock synchronization: the tolerance is 10 seconds.
+- Disk space, in particular that of the transaction log.
+- Memory of the replicas with homomorphic reads, limited by `homomorphic_mib`.
+- Refusal rate at the evaluators, limited by `rate_per_second`.

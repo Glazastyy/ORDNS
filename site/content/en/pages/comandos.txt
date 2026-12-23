@@ -1,0 +1,41 @@
+Reference for the `ordns` program. The `--help` option displays the complete syntax of each command.
+
+# Resolution
+
+{table:cmd-usar}
+
+# Zones
+
+{table:cmd-zona}
+
+# Nodes and networks
+
+{table:cmd-operar}
+
+# Registration authority
+
+{table:cmd-autoridade}
+
+# Governance
+
+{table:governanca}
+
+# Common options
+
+Applicable to the commands that communicate with the network.
+
+{table:opcoes}
+
+# Environment variables
+
+{table:variaveis}
+
+# Record format
+
+In `ordns zone set`, each record is given as type, TTL and value:
+
+    "A 300 192.0.2.10"
+    "AAAA 300 2001:db8::10"
+    "CNAME 300 api.company.example"
+    "MX 3600 10 mail.company.example"
+    "TXT 60 any text"

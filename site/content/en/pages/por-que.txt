@@ -1,0 +1,53 @@
+# Visibility of zones in the DNS
+
+The DNS was proposed in 1983 (RFC 882 and 883) and received its current specification in 1987 (RFC 1034 and 1035). The specification included neither authentication nor confidentiality. Record authentication was added by DNSSEC, which is partially deployed; transport confidentiality, by DNS over TLS, HTTPS and QUIC.
+
+Zone contents remain visible to whoever hosts them. A secondary DNS provider receives the complete zone by transfer, and a compromise of any authoritative server exposes all of it.
+
+An individual record is public in the sense that anyone who knows the name can look it up. The complete list of names is treated differently: properly configured servers refuse zone transfers to third parties. ORDNS is concerned with that list, referred to here as the catalogue.
+
+# Information contained in the catalogue
+
+Host names describe the infrastructure and the business of an organization:
+
+- `vpn`, `citrix` and `jenkins-old` indicate points of access;
+- `staging-payments` and `api-v3-beta` indicate systems under development, usually less protected than production systems;
+- `smith.service.example` identifies a customer of the service;
+- `merger-acme` discloses an unannounced transaction.
+
+Subdomain enumeration is a usual step in penetration tests and in attacks. A copy of the zone makes it unnecessary.
+
+# Replication and confidentiality
+
+The availability of a name service increases with the number of replicas and with the diversity of operators and locations. In the DNS, each additional full replica is also a point of exposure of the catalogue, which leads organizations to restrict hosting to a few trusted providers. ORDNS was designed to remove this dependency between the number of replicas and exposure.
+
+# Insufficiency of hashing names
+
+An immediate solution would be to index records by the hash of the name. NSEC3 (RFC 5155) does so for denial of existence, and experience with it shows the limitation of the method: host names have low entropy. With the hashes in hand, an attacker computes those of a dictionary of candidates and compares them. In a project test, one processor core tested more than 1.5 million names per second against NSEC3 and recovered all 128 names of the test zone.
+
+The NSEC3 salt is public and hence known to the attacker. Increasing the number of iterations raises the cost in the same proportion for the attacker and for resolvers; RFC 9276 recommends zero additional iterations.
+
+The limitation is independent of the function chosen. If a name can be resolved using only the copy of the database and public information, the same procedure can be used to test candidates locally, without a trace and without a rate limit. Preventing the attack requires resolution to depend on a value absent from the copy.
+
+# Adopted solution
+
+That value is a secret key shared among independent evaluators and generated in a distributed manner, so that no participant knows it in full. Computing the index of a name requires the participation of a minimum number of them (4 of 7 in the current profile). The protocol is oblivious: the evaluator operates on a blinded value and obtains neither the name nor the result.
+
+Testing a dictionary then requires, for each candidate, a network interaction with four operators, each with its own rate limit. Predictable names such as `www` remain subject to discovery by direct lookup. The protection covers enumeration of the catalogue from copies of the database.
+
+# Write authorization
+
+Validators do not know which name a change refers to and must nevertheless reject changes made by third parties. The publisher presents a zero-knowledge proof that it holds a credential issued by an authority admitted to the network, for a zone containing the name that corresponds to the index, and that the zone key authorized the change. Verification of the proof does not reveal the name, the zone, the holder or the authority.
+
+# Relation to blockchain names
+
+Namecoin, ENS and Handshake register names without a central authority. To do so they create their own name spaces and keep the registry in a public ledger. ORDNS uses consensus among known validators, keeps the current name space and the registration authorities, with their dispute and recovery procedures, and encrypts the contents. There is no currency and no fee per operation.
+
+# Costs
+
+- The first resolution of a name requires communication with four evaluators. In the emulated environment the median was 216 ms, against 175 ms for DNSSEC.
+- Generating the publication proof takes more than one hour on an ordinary processor.
+- The security of the catalogue depends on fewer than four evaluators being compromised in the same epoch, which requires a committee of independent organizations.
+- There are more components than in a DNS installation, with a corresponding increase in what can fail.
+
+The complete measurements are in [Performance](page:desempenho).

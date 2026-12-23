@@ -1,0 +1,1473 @@
+{
+  "usos": {
+    "caption": "Suitability by use case",
+    "columns": [
+      "Case",
+      "Suitability"
+    ],
+    "rows": [
+      [
+        "Zone with names that reveal customers, projects or infrastructure",
+        "Suitable, subject to exposure through TLS certificates"
+      ],
+      [
+        "Hosting third-party zones without access to their contents",
+        "Suitable"
+      ],
+      [
+        "Consortium with replicas kept by all members",
+        "Suitable; recommended scenario for a pilot"
+      ],
+      [
+        "Client that needs to hide its lookups",
+        "Suitable, with `--oblivious` or `--private`"
+      ],
+      [
+        "Website with few public names",
+        "DNSSEC is sufficient"
+      ],
+      [
+        "Records changed every minute",
+        "Unsuitable"
+      ],
+      [
+        "Zone with SRV, CAA, wildcards or DKIM",
+        "Not supported in version 0.1"
+      ],
+      [
+        "Anonymity against an observer of the entire network",
+        "Outside the adversary model"
+      ],
+      [
+        "Independence from the registration authority",
+        "Out of scope"
+      ],
+      [
+        "Production",
+        "Depends on an audit"
+      ]
+    ]
+  },
+  "visao-simples": {
+    "caption": "Information available to each participant",
+    "columns": [
+      "Participant",
+      "Knows",
+      "Does not know"
+    ],
+    "rows": [
+      [
+        "Registration authority",
+        "Holder and apex of the zone",
+        "Names published in the zone"
+      ],
+      [
+        "Evaluator",
+        "Occurrence of an evaluation",
+        "Name, index and result"
+      ],
+      [
+        "Validator",
+        "Index and time of a change",
+        "Name, zone and holder"
+      ],
+      [
+        "Replica",
+        "Requested index",
+        "Name and content"
+      ],
+      [
+        "Relay",
+        "Client address",
+        "Content of the request"
+      ],
+      [
+        "Gateway",
+        "Requested index",
+        "Client address"
+      ]
+    ]
+  },
+  "comparacao": {
+    "caption": "Protections offered by each technology",
+    "columns": [
+      "Technology",
+      "Authenticated answer",
+      "Query hidden on the network",
+      "Query hidden from the resolver",
+      "Zone hidden from the host",
+      "Keeps current names"
+    ],
+    "rows": [
+      [
+        "DNS",
+        "no",
+        "no",
+        "no",
+        "no",
+        "yes"
+      ],
+      [
+        "DNSSEC",
+        "yes",
+        "no",
+        "no",
+        "no",
+        "yes"
+      ],
+      [
+        "NSEC5",
+        "yes",
+        "no",
+        "no",
+        "no",
+        "yes"
+      ],
+      [
+        "DoT, DoH, DoQ",
+        "on the segment only",
+        "yes",
+        "no",
+        "no",
+        "yes"
+      ],
+      [
+        "Oblivious DoH",
+        "on the segment only",
+        "yes",
+        "partial: hides the origin",
+        "no",
+        "yes"
+      ],
+      [
+        "GNS",
+        "yes",
+        "yes",
+        "partial",
+        "partial",
+        "no"
+      ],
+      [
+        "Blockchain names",
+        "yes",
+        "depends on access",
+        "depends on access",
+        "no",
+        "no"
+      ],
+      [
+        "ORDNS, own client",
+        "yes",
+        "yes",
+        "yes, with the private modes",
+        "yes",
+        "yes"
+      ],
+      [
+        "ORDNS through the bridge",
+        "as far as the bridge",
+        "depends on the segment to the bridge",
+        "no",
+        "yes",
+        "yes"
+      ]
+    ]
+  },
+  "papeis": {
+    "caption": "Network roles",
+    "columns": [
+      "Role",
+      "Duty",
+      "Admission"
+    ],
+    "rows": [
+      [
+        "Registration authority",
+        "Attests the holder, issues and revokes credentials",
+        "Governance, with a defined scope"
+      ],
+      [
+        "Holder (publisher)",
+        "Keeps the zone keys, encrypts, proves and publishes",
+        "Credential issued by the authority"
+      ],
+      [
+        "Evaluator",
+        "Evaluates blinded names with its share of the global key",
+        "Governance"
+      ],
+      [
+        "Validator",
+        "Verifies and orders changes, signs checkpoints",
+        "Governance"
+      ],
+      [
+        "Replica",
+        "Stores the full state and answers lookups",
+        "Open"
+      ],
+      [
+        "Relay",
+        "Hides the client address (optional)",
+        "Client choice"
+      ],
+      [
+        "Gateway",
+        "Decrypts oblivious requests and forwards them to the network (optional)",
+        "Client choice"
+      ],
+      [
+        "Client",
+        "Resolves names and verifies answers",
+        "Open"
+      ],
+      [
+        "Governance",
+        "Changes the configuration by a threshold of signatures",
+        "Defined at foundation"
+      ]
+    ]
+  },
+  "parametros": {
+    "caption": "Default parameters of version 0.1",
+    "columns": [
+      "Parameter",
+      "Value"
+    ],
+    "rows": [
+      [
+        "Interval between checkpoints",
+        "5 s"
+      ],
+      [
+        "Maximum age of an accepted checkpoint",
+        "60 s"
+      ],
+      [
+        "Tolerated clock difference",
+        "10 s"
+      ],
+      [
+        "Publications per height",
+        "16"
+      ],
+      [
+        "Maximum lifetime of a record",
+        "7 days"
+      ],
+      [
+        "Rounding of the expiry time",
+        "1 h"
+      ],
+      [
+        "Grace period after expiry",
+        "1 h"
+      ],
+      [
+        "Maximum validity of a credential",
+        "400 days"
+      ],
+      [
+        "Maximum age of a proof anchor",
+        "6 h"
+      ],
+      [
+        "Size classes",
+        "1024, 4096 and 16384 octets"
+      ],
+      [
+        "Maximum size of a proof",
+        "1 MiB"
+      ],
+      [
+        "Evaluators in the laboratory",
+        "7, with threshold 4"
+      ],
+      [
+        "Validators in the laboratory",
+        "4, with quorum 3"
+      ]
+    ]
+  },
+  "armazenamento": {
+    "caption": "Raw space per replica",
+    "columns": [
+      "Active names",
+      "1 KiB objects",
+      "4 KiB objects"
+    ],
+    "rows": [
+      [
+        "10 million",
+        "10.24 GB",
+        "40.96 GB"
+      ],
+      [
+        "100 million",
+        "102.4 GB",
+        "409.6 GB"
+      ],
+      [
+        "1 billion",
+        "1.024 TB",
+        "4.096 TB"
+      ],
+      [
+        "10 billion",
+        "10.24 TB",
+        "40.96 TB"
+      ]
+    ]
+  },
+  "envelope": {
+    "caption": "Public fields of an envelope",
+    "columns": [
+      "Field",
+      "Content"
+    ],
+    "rows": [
+      [
+        "`version`, `suite_id`",
+        "Version of the protocol and of the cryptographic suite"
+      ],
+      [
+        "`network_id`, `generation`",
+        "Network and generation of the global key"
+      ],
+      [
+        "`index`",
+        "Opaque index, 32 octets"
+      ],
+      [
+        "`serial`",
+        "Version number of the object"
+      ],
+      [
+        "`previous_hash`",
+        "Digest of the previous envelope, or zeros"
+      ],
+      [
+        "`expires_bucket`",
+        "Expiry time, rounded"
+      ],
+      [
+        "`nonce`",
+        "12 random octets"
+      ],
+      [
+        "`ciphertext`",
+        "Padded and encrypted record"
+      ],
+      [
+        "`quota_epoch`, `nullifier`",
+        "Quota day and nullifier"
+      ],
+      [
+        "`anchor_height`",
+        "Height to which the proof is anchored"
+      ],
+      [
+        "`proof_hash`",
+        "Digest of the proof"
+      ]
+    ]
+  },
+  "respostas": {
+    "caption": "Resolution results",
+    "columns": [
+      "Result",
+      "Condition",
+      "DNS code"
+    ],
+    "rows": [
+      [
+        "records",
+        "Existing name, with all checks completed",
+        "`NOERROR`"
+      ],
+      [
+        "no records of the type",
+        "Existing name, without records of the requested type",
+        "empty `NOERROR`"
+      ],
+      [
+        "nonexistent",
+        "Proven absence, or removal signed by the holder",
+        "`NXDOMAIN`"
+      ],
+      [
+        "`REVOKED`",
+        "Credential revoked",
+        "`SERVFAIL`"
+      ],
+      [
+        "`EXPIRED`",
+        "Record or credential past its expiry",
+        "`SERVFAIL`"
+      ],
+      [
+        "`CORRUPT_RECORD`",
+        "Malformed content, or credential that does not cover the name",
+        "`SERVFAIL`"
+      ],
+      [
+        "`INVALID_PROOF`",
+        "Replica answer failed verification",
+        "`SERVFAIL`"
+      ],
+      [
+        "`STALE_CHECKPOINT`",
+        "State above the maximum age",
+        "`SERVFAIL`"
+      ],
+      [
+        "`UNAVAILABLE`",
+        "Not enough evaluators or replicas",
+        "`SERVFAIL`"
+      ],
+      [
+        "`EQUIVOCATION`",
+        "Two signed states for the same height; the client stops resolving",
+        "`SERVFAIL`"
+      ]
+    ]
+  },
+  "suite": {
+    "caption": "Cryptographic suite of version 0.1",
+    "columns": [
+      "Function",
+      "Algorithm"
+    ],
+    "rows": [
+      [
+        "Pseudorandom function",
+        "VOPRF ristretto255-SHA512 of RFC 9497, with a threshold"
+      ],
+      [
+        "Digests and trees",
+        "SHA-256"
+      ],
+      [
+        "Key derivation",
+        "HKDF-SHA256"
+      ],
+      [
+        "Signatures",
+        "Ed25519"
+      ],
+      [
+        "Encryption",
+        "AES-256-GCM-SIV"
+      ],
+      [
+        "Zero knowledge",
+        "RISC Zero, succinct receipt"
+      ],
+      [
+        "Homomorphic reads",
+        "BFV, degree 4096, SealPIR-style selection"
+      ],
+      [
+        "Encoding",
+        "Deterministic CBOR"
+      ],
+      [
+        "Transport",
+        "QUIC with TLS 1.3"
+      ],
+      [
+        "Oblivious transport",
+        "Oblivious HTTP"
+      ],
+      [
+        "Secret files",
+        "Argon2id and AES-256-GCM-SIV"
+      ]
+    ]
+  },
+  "visao": {
+    "caption": "What each participant observes",
+    "columns": [
+      "Participant",
+      "Observes",
+      "Does not observe"
+    ],
+    "rows": [
+      [
+        "Registration authority",
+        "Holder, apex, public key and daily quota",
+        "Names, records, times and number of publications"
+      ],
+      [
+        "Evaluator",
+        "Blinded point and, without a relay, the client address",
+        "Name, index and existence of the name"
+      ],
+      [
+        "Validator",
+        "Index, version, size, expiry, time and, without a relay, the publisher address",
+        "Name, zone, holder, authority and content"
+      ],
+      [
+        "Replica, direct mode",
+        "Index read and, without a relay, the address",
+        "Name and content"
+      ],
+      [
+        "Replica, private mode",
+        "Occurrence of the read and, without a relay, the address",
+        "Requested object and its existence"
+      ],
+      [
+        "Relay",
+        "Address, time, volume",
+        "Destination of the read, content"
+      ],
+      [
+        "Gateway",
+        "Opaque messages, time",
+        "Address"
+      ],
+      [
+        "Bridge operator",
+        "Name, type and source address of the queries",
+        "Queries of other networks"
+      ],
+      [
+        "Holder of a copy of the database",
+        "Number, sizes, expiry times and history of each index",
+        "Names, content and grouping by zone"
+      ]
+    ]
+  },
+  "modos": {
+    "caption": "Read modes",
+    "columns": [
+      "Option",
+      "Hidden data",
+      "Hidden from",
+      "Assumption",
+      "Cost"
+    ],
+    "rows": [
+      [
+        "none",
+        "Name",
+        "Replica",
+        "The replica does not suspect the name",
+        "Low"
+      ],
+      [
+        "`--oblivious`",
+        "Client address",
+        "Replicas and evaluators",
+        "Relay and gateway do not collude",
+        "Medium"
+      ],
+      [
+        "`--private=two-server`",
+        "Requested object",
+        "Each replica",
+        "The two replicas do not collude",
+        "Medium"
+      ],
+      [
+        "`--private`",
+        "Requested object",
+        "All replicas",
+        "Hardness of Ring-LWE",
+        "High"
+      ],
+      [
+        "local replica",
+        "Requested object",
+        "All other nodes",
+        "Integrity of the local machine",
+        "Storage of the state"
+      ]
+    ]
+  },
+  "pir": {
+    "caption": "Cost of private reads by database size",
+    "columns": [
+      "Objects",
+      "Mode",
+      "Server",
+      "Client",
+      "Upload",
+      "Download",
+      "Additional memory at the replica"
+    ],
+    "rows": [
+      [
+        "1 thousand",
+        "two servers",
+        "less than 0.1 ms at each",
+        "1.0 ms",
+        "less than 0.1 KB",
+        "37 KB",
+        "none"
+      ],
+      [
+        "1 thousand",
+        "homomorphic",
+        "75 ms",
+        "27 ms",
+        "706 KB",
+        "74 KB",
+        "17 MB"
+      ],
+      [
+        "10 thousand",
+        "two servers",
+        "0.3 ms at each",
+        "2.3 ms",
+        "0.1 KB",
+        "80 KB",
+        "none"
+      ],
+      [
+        "10 thousand",
+        "homomorphic",
+        "274 ms",
+        "30 ms",
+        "930 KB",
+        "148 KB",
+        "134 MB"
+      ],
+      [
+        "100 thousand",
+        "two servers",
+        "8.1 ms at each",
+        "3.3 ms",
+        "0.5 KB",
+        "178 KB",
+        "none"
+      ],
+      [
+        "100 thousand",
+        "homomorphic",
+        "1210 ms",
+        "44 ms",
+        "1153 KB",
+        "332 KB",
+        "1208 MB"
+      ]
+    ]
+  },
+  "compromissos": {
+    "caption": "Effects of compromising each part",
+    "columns": [
+      "Compromised part",
+      "The attacker can",
+      "The attacker cannot"
+    ],
+    "rows": [
+      [
+        "Replicas, in any number",
+        "Observe indices read and refuse answers",
+        "Read names; alter or forge answers"
+      ],
+      [
+        "Up to 3 of 7 evaluators",
+        "Delay or refuse responses",
+        "Obtain names; test dictionaries locally"
+      ],
+      [
+        "4 or more evaluators",
+        "Test dictionaries against the database, including old copies",
+        "Alter records"
+      ],
+      [
+        "1 of 4 validators",
+        "Vote arbitrarily, without effect on the result",
+        "Stop the network"
+      ],
+      [
+        "2 of 4 validators",
+        "Stop the network or present divergent histories",
+        "Forge records"
+      ],
+      [
+        "3 or more of 4 validators",
+        "Omit changes and revocations",
+        "Forge records without the holder key"
+      ],
+      [
+        "Relay and gateway",
+        "Associate an address with an index",
+        "Read names"
+      ],
+      [
+        "Registration authority",
+        "Revoke zones in its scope and certify another holder",
+        "Act outside its scope; read names"
+      ],
+      [
+        "Governance threshold",
+        "Replace committees and authorities",
+        "Do so without a public record in the manifest"
+      ],
+      [
+        "Zone key",
+        "Publish as the holder until revocation",
+        "Alter other zones"
+      ],
+      [
+        "User equipment",
+        "Observe all of the user's lookups",
+        "Outside the adversary model"
+      ]
+    ]
+  },
+  "ensaios": {
+    "caption": "Tested attacks",
+    "columns": [
+      "Attack",
+      "Result"
+    ],
+    "rows": [
+      [
+        "Dictionary against a copy of the database",
+        "0 of 128 names recovered, with all of them in the dictionary (NSEC3: 128 of 128)"
+      ],
+      [
+        "Evaluator with an incorrect response",
+        "Response discarded; computation completed with the others"
+      ],
+      [
+        "Use of a valid credential for a name in another zone",
+        "Refused"
+      ],
+      [
+        "First write to a name held by another",
+        "Refused"
+      ],
+      [
+        "Alteration of a public field, or resubmission of a transaction",
+        "Refused"
+      ],
+      [
+        "Repeated use of a quota unit",
+        "Refused"
+      ],
+      [
+        "Two simultaneous writes to the same name",
+        "At most one accepted"
+      ],
+      [
+        "False denial of existence by the replica",
+        "Detected by the client"
+      ],
+      [
+        "False answer in a homomorphic read",
+        "Detected by the client"
+      ],
+      [
+        "Incomplete or altered copy of the state",
+        "Refused by the joining replica"
+      ],
+      [
+        "Two signed states for the same height",
+        "The client stops resolving and keeps the evidence"
+      ],
+      [
+        "Interruption of the network to force use of the DNS",
+        "Migrated names return an error; no query sent to the DNS"
+      ],
+      [
+        "Cached answer after a change or revocation",
+        "Invalidated by the bridge"
+      ],
+      [
+        "Distinguishing existing from nonexistent names by volume at the relay",
+        "Equivalent to chance (AUC 0.52; interval 0.42 to 0.63)"
+      ],
+      [
+        "Associating objects of the same zone by time",
+        "Successful in every case with publication in sequence; equivalent to chance with a random delay of up to 40 s"
+      ]
+    ]
+  },
+  "rtt": {
+    "caption": "Emulated round-trip delays",
+    "columns": [
+      "Destination",
+      "ms"
+    ],
+    "rows": [
+      [
+        "7 evaluators",
+        "15, 35, 60, 90, 130, 170, 220"
+      ],
+      [
+        "4 validators",
+        "30, 90, 150, 210"
+      ],
+      [
+        "2 replicas",
+        "20, 120"
+      ],
+      [
+        "relay and gateway",
+        "20 and 40"
+      ],
+      [
+        "DNS server",
+        "20"
+      ]
+    ]
+  },
+  "latencia": {
+    "caption": "Latency (ms) and octets per lookup",
+    "columns": [
+      "Scenario",
+      "Median",
+      "p95",
+      "Octets"
+    ],
+    "rows": [
+      [
+        "DNSSEC, cold",
+        "177.7",
+        "196.6",
+        "3,184"
+      ],
+      [
+        "DoH with DNSSEC, cold",
+        "250.0",
+        "271.5",
+        "5,569"
+      ],
+      [
+        "ORDNS, cold",
+        "454.9",
+        "715.3",
+        "51,221"
+      ],
+      [
+        "ORDNS oblivious, cold",
+        "1181.9",
+        "1586.6",
+        "182,465"
+      ],
+      [
+        "ORDNS with two servers, cold",
+        "619.0",
+        "863.2",
+        "72,997"
+      ],
+      [
+        "ORDNS homomorphic, cold",
+        "804.3",
+        "1865.4",
+        "703,861"
+      ],
+      [
+        "DNSSEC, new name",
+        "175.4",
+        "187.3",
+        "3,184"
+      ],
+      [
+        "DoH with DNSSEC, new name",
+        "171.8",
+        "186.3",
+        "3,940"
+      ],
+      [
+        "ORDNS, new name",
+        "216.0",
+        "339.2",
+        "13,597"
+      ],
+      [
+        "ORDNS oblivious, new name",
+        "459.4",
+        "828.7",
+        "76,435"
+      ],
+      [
+        "ORDNS with two servers, new name",
+        "447.2",
+        "640.6",
+        "36,042"
+      ],
+      [
+        "ORDNS homomorphic, new name",
+        "671.3",
+        "949.0",
+        "666,205"
+      ],
+      [
+        "Cached answer, all",
+        "0.1 or less",
+        "0.2 or less",
+        "0"
+      ]
+    ]
+  },
+  "perdas": {
+    "caption": "Cold lookups with packet loss and failures (ms)",
+    "columns": [
+      "Scenario",
+      "Median",
+      "p95",
+      "Failures"
+    ],
+    "rows": [
+      [
+        "DNSSEC, 1% loss",
+        "168.2",
+        "5170.7",
+        "0%"
+      ],
+      [
+        "ORDNS, 1% loss",
+        "496.2",
+        "901.6",
+        "0%"
+      ],
+      [
+        "DNSSEC, 5% loss",
+        "5162.6",
+        "15166.7",
+        "0%"
+      ],
+      [
+        "ORDNS, 5% loss",
+        "703.1",
+        "1443.7",
+        "0%"
+      ],
+      [
+        "ORDNS without the 3 nearest evaluators",
+        "576.4",
+        "707.4",
+        "0%"
+      ],
+      [
+        "ORDNS, also without 1 validator and 1 replica",
+        "899.0",
+        "1558.4",
+        "0%"
+      ],
+      [
+        "ORDNS with 3 of 7 evaluators",
+        "no answer",
+        "no answer",
+        "100%"
+      ]
+    ]
+  },
+  "vazao": {
+    "caption": "Cached answers per core",
+    "columns": [
+      "Server",
+      "Queries per second",
+      "Processor time per query"
+    ],
+    "rows": [
+      [
+        "ORDNS bridge",
+        "264 to 315 thousand",
+        "3.2 to 3.8 µs"
+      ],
+      [
+        "NSD",
+        "274 to 355 thousand",
+        "2.8 to 3.6 µs"
+      ],
+      [
+        "Unbound",
+        "168 to 202 thousand",
+        "4.9 to 5.9 µs"
+      ]
+    ]
+  },
+  "novos": {
+    "caption": "New names, with 4 cores for the complete network",
+    "columns": [
+      "Simultaneous lookups",
+      "Names per second",
+      "Latency"
+    ],
+    "rows": [
+      [
+        "1",
+        "559",
+        "1.7 ms (median)"
+      ],
+      [
+        "50",
+        "3,545",
+        "13.6 ms (mean)"
+      ],
+      [
+        "400",
+        "6,575",
+        "59 ms (mean)"
+      ],
+      [
+        "1000",
+        "5,900 to 6,600",
+        "138 ms (mean)"
+      ]
+    ]
+  },
+  "propagacao": {
+    "caption": "Time from submission to finality (ms), with laboratory proofs",
+    "columns": [
+      "Measure",
+      "Median",
+      "p95"
+    ],
+    "rows": [
+      [
+        "Publication to receipt, checkpoint every 1 s",
+        "1411",
+        "2185"
+      ],
+      [
+        "Publication to receipt, checkpoint every 5 s",
+        "4155",
+        "5515"
+      ],
+      [
+        "Finalized height to each replica, checkpoint every 5 s",
+        "64",
+        "80"
+      ]
+    ]
+  },
+  "provas": {
+    "caption": "Proof generation on 4 cores, without a GPU",
+    "columns": [
+      "Operation",
+      "Virtual machine cycles",
+      "Generation time",
+      "Verification",
+      "Size"
+    ],
+    "rows": [
+      [
+        "Revoke",
+        "2.7 million",
+        "about 30 min",
+        "18 ms",
+        "223 KB"
+      ],
+      [
+        "Publish",
+        "about 9.5 million",
+        "about 1 h 36 min",
+        "not measured separately",
+        "not measured separately"
+      ]
+    ]
+  },
+  "problemas": {
+    "caption": "Common problems",
+    "columns": [
+      "Symptom",
+      "Probable cause"
+    ],
+    "rows": [
+      [
+        "The node refuses the network because of its proof requirement",
+        "Missing `--insecure-lab-proofs` or variable `ORDNS_INSECURE_LAB_PROOFS`"
+      ],
+      [
+        "`STALE_CHECKPOINT`",
+        "Network not finalizing heights, or incorrect clock"
+      ],
+      [
+        "`UNAVAILABLE` after start",
+        "First height not yet finalized; repeat after a few seconds"
+      ],
+      [
+        "The client reports a state from another network",
+        "Network recreated; delete the client state, in the directory of `directory.json`"
+      ],
+      [
+        "`QUOTA_EXHAUSTED`",
+        "Daily quota of the zone used up (default: 100 writes per UTC day)"
+      ],
+      [
+        "Address in use",
+        "Another local network is running; use `--base-port`"
+      ]
+    ]
+  },
+  "servidores": {
+    "caption": "Servers configured by `ordns connect`",
+    "columns": [
+      "Server",
+      "Versions tested",
+      "Note"
+    ],
+    "rows": [
+      [
+        "`unbound`",
+        "1.19.2 and 1.24.2",
+        "No cache of its own for the scopes"
+      ],
+      [
+        "`bind`",
+        "9.18.39 and 9.20.24",
+        "`validate-except` must be placed in `options`"
+      ],
+      [
+        "`powerdns`",
+        "Recursor 5.3.5",
+        "YAML format, from 5.1"
+      ],
+      [
+        "`powerdns4`",
+        "Recursor 4.9.3",
+        "Old format, up to 5.0"
+      ],
+      [
+        "`knot`",
+        "Resolver 5.7.2",
+        "No cache of its own for the scopes"
+      ],
+      [
+        "`dnsmasq`",
+        "2.91",
+        "Own cache up to the TTL"
+      ],
+      [
+        "`coredns`",
+        "1.15.0",
+        "With `forward`, or with the plugin"
+      ],
+      [
+        "`resolved`",
+        "not tested",
+        "Configuration generated, untested"
+      ]
+    ]
+  },
+  "comites": {
+    "caption": "Committees",
+    "columns": [
+      "Committee",
+      "Size",
+      "Tolerated failures",
+      "Effect above the limit"
+    ],
+    "rows": [
+      [
+        "Evaluators",
+        "`n`, with threshold `t`",
+        "`t − 1` compromised and `n − t` inoperative",
+        "Loss of the confidentiality of the catalogue, or unavailability for new names"
+      ],
+      [
+        "Validators",
+        "`3f + 1`",
+        "`f` compromised or inoperative",
+        "Interruption or divergence of the network"
+      ],
+      [
+        "Governance",
+        "Threshold defined at foundation",
+        "Fewer compromised members than the threshold",
+        "Control of the network configuration"
+      ]
+    ]
+  },
+  "governanca": {
+    "caption": "`ordns governance` commands",
+    "columns": [
+      "Command",
+      "Effect"
+    ],
+    "rows": [
+      [
+        "`admit-issuer`",
+        "Admits an authority for a scope; `--succeeds` names the authority it succeeds"
+      ],
+      [
+        "`remove-issuer`",
+        "Removes an authority"
+      ],
+      [
+        "`set-evaluators`",
+        "Applies the result of a ceremony"
+      ],
+      [
+        "`set-validators`",
+        "Replaces the validator committee"
+      ],
+      [
+        "`set-governance`",
+        "Replaces the governance keys"
+      ],
+      [
+        "`migrate-scope`",
+        "Declares a name space served exclusively by ORDNS"
+      ],
+      [
+        "`show`",
+        "Displays the changes in a proposal"
+      ],
+      [
+        "`sign`",
+        "Adds signatures and sends the proposal once the threshold is reached"
+      ]
+    ]
+  },
+  "cmd-usar": {
+    "caption": "Resolving names",
+    "columns": [
+      "Command",
+      "Effect"
+    ],
+    "rows": [
+      [
+        "`ordns resolve NAME [TYPE]`",
+        "Resolves a name with full verification; default type A"
+      ],
+      [
+        "`ordns stub`",
+        "Serves DNS on the local machine; `--legacy` sets the resolver for names not migrated"
+      ],
+      [
+        "`ordns bridge`",
+        "Serves DNS to other resolvers from a local replica"
+      ],
+      [
+        "`ordns connect SERVER`",
+        "Prints the DNS server configuration for use of the bridge"
+      ],
+      [
+        "`ordns status`",
+        "Displays the verified checkpoint and the height of each node"
+      ],
+      [
+        "`ordns cover`",
+        "Generates cover traffic until interrupted"
+      ]
+    ]
+  },
+  "cmd-zona": {
+    "caption": "`ordns zone` commands",
+    "columns": [
+      "Command",
+      "Effect"
+    ],
+    "rows": [
+      [
+        "`init`",
+        "Generates the keys and the credential request; `--recovery` also generates the recovery key"
+      ],
+      [
+        "`install`",
+        "Installs the credential received"
+      ],
+      [
+        "`set`",
+        "Publishes all records of a name"
+      ],
+      [
+        "`delete`",
+        "Publishes the removal of a name"
+      ],
+      [
+        "`list`",
+        "Lists the local inventory"
+      ],
+      [
+        "`renew`",
+        "Republishes the whole inventory"
+      ],
+      [
+        "`sync`",
+        "Publishes from the current authoritative server"
+      ],
+      [
+        "`recover`",
+        "Prepares the replacement of lost or stolen keys"
+      ]
+    ]
+  },
+  "cmd-operar": {
+    "caption": "Nodes and networks",
+    "columns": [
+      "Command",
+      "Effect"
+    ],
+    "rows": [
+      [
+        "`ordns devnet init`, `ordns devnet run`",
+        "Creates and runs a complete network on the local machine"
+      ],
+      [
+        "`ordns node-init ROLE FILE`",
+        "Creates a node"
+      ],
+      [
+        "`ordns node FILE`",
+        "Runs a node"
+      ],
+      [
+        "`ordns ceremony seat`, `plan`, `run`",
+        "Distributed generation and renewal of the evaluators' key"
+      ],
+      [
+        "`ordns keygen FILE`",
+        "Generates an Ed25519 key and displays the public part"
+      ],
+      [
+        "`ordns found`",
+        "Generates the genesis and the network file"
+      ]
+    ]
+  },
+  "cmd-autoridade": {
+    "caption": "`ordns registrar` commands",
+    "columns": [
+      "Command",
+      "Effect"
+    ],
+    "rows": [
+      [
+        "`init`",
+        "Generates the authority key"
+      ],
+      [
+        "`issue`",
+        "Issues a credential; `--days` and `--quota` set the validity and the daily quota"
+      ],
+      [
+        "`revoke`",
+        "Revokes the credentials in force for an apex"
+      ],
+      [
+        "`recover`",
+        "Serves a recovery request: revokes the previous credentials and issues a new one"
+      ]
+    ]
+  },
+  "opcoes": {
+    "caption": "Common options",
+    "columns": [
+      "Option",
+      "Effect"
+    ],
+    "rows": [
+      [
+        "`--directory FILE`",
+        "Network file"
+      ],
+      [
+        "`--oblivious`",
+        "Uses the relay and the gateway"
+      ],
+      [
+        "`--private`",
+        "Homomorphic read"
+      ],
+      [
+        "`--private=two-server`",
+        "Private read with two replicas"
+      ],
+      [
+        "`--fresh`",
+        "Ignores the cache of verified answers"
+      ],
+      [
+        "`--no-cache`",
+        "Disables the local disk cache"
+      ],
+      [
+        "`--cache-key FILE`",
+        "Key of the encrypted cache, preferably on another volume"
+      ],
+      [
+        "`--state FILE`",
+        "Location of the last state observed, used to detect rollback"
+      ],
+      [
+        "`--max-delay SECONDS`",
+        "Maximum random delay applied to submissions"
+      ],
+      [
+        "`--insecure-lab-proofs`",
+        "Accepts forgeable proofs; restricted to tests"
+      ]
+    ]
+  },
+  "variaveis": {
+    "caption": "Environment variables",
+    "columns": [
+      "Variable",
+      "Effect"
+    ],
+    "rows": [
+      [
+        "`ORDNS_DIRECTORY`",
+        "Same as `--directory`"
+      ],
+      [
+        "`ORDNS_PRIVATE`",
+        "Same as `--private`"
+      ],
+      [
+        "`ORDNS_INSECURE_LAB_PROOFS`",
+        "Same as `--insecure-lab-proofs`"
+      ],
+      [
+        "`ORDNS_PASSPHRASE`",
+        "Passphrase that encrypts the secret files"
+      ],
+      [
+        "`RUST_LOG`",
+        "Level of detail of messages (`info`, `debug`)"
+      ]
+    ]
+  },
+  "pronto": {
+    "caption": "Components of version 0.1",
+    "columns": [
+      "Component",
+      "Status"
+    ],
+    "rows": [
+      [
+        "Publication, resolution, denial, removal, revocation and transfer",
+        "Implemented"
+      ],
+      [
+        "Consensus, replicas and state recovery",
+        "Implemented"
+      ],
+      [
+        "Zero-knowledge proofs",
+        "Implemented; generation takes more than one hour on 4 cores"
+      ],
+      [
+        "Oblivious reads, reads with two replicas and homomorphic reads",
+        "Implemented"
+      ],
+      [
+        "Distributed ceremony, share renewal and key replacement",
+        "Implemented"
+      ],
+      [
+        "Threshold governance",
+        "Implemented"
+      ],
+      [
+        "DNS bridge and CoreDNS plugin",
+        "Implemented"
+      ],
+      [
+        "Synchronization from an authoritative server",
+        "Implemented"
+      ]
+    ]
+  }
+}

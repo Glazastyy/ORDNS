@@ -1,0 +1,48 @@
+Version 0.1, experimental.
+
+# Implementation
+
+{table:pronto}
+
+# Tests performed
+
+- Complete cycle with real proofs: publication, finalization, resolution, proof of absence and revocation. The revocation was carried out in a second session, on the network restored from disk.
+- Integration with Unbound, BIND, PowerDNS Recursor, Knot Resolver, dnsmasq and CoreDNS. The configuration for systemd-resolved is generated but has not been tested.
+- Reading by transfer of a zone of 100 thousand names from BIND and NSD, without publication.
+- Network among independent operators: distributed ceremony, foundation, share renewal and zone recovery.
+- Attacks listed in [Security](page:seguranca#tested-attacks).
+- Test vectors of RFC 9497.
+
+All tests were run on a single machine, with a local or emulated network.
+
+# Pending
+
+- External audit.
+- Formal proof for the threshold function and the proven relation.
+- Operation in a real network.
+- Reduction of proof generation time, including with a GPU.
+- Record types other than A, AAAA, CNAME, MX and TXT.
+- Support for hardware security modules.
+- Native client for browsers and mobile devices.
+- Publication of the source code.
+
+# Planned steps
+
+The steps are in order of execution, without set dates.
+
+1. Pilot on geographically distributed servers, with real proofs.
+2. Proof generation on a GPU, reduction of the proven relation and handling of the concurrency between proofs and revocations.
+3. External review of the specification.
+4. Publication of the source code and the test vectors.
+5. Inclusion of SRV, CAA and names with underscores.
+6. Code audit.
+
+Production use will be evaluated after the last step.
+
+# Conditions for revising the project
+
+The project will be revised if a flaw that cannot be corrected is found in the threshold construction, or if proof generation time cannot be reduced to values compatible with everyday use. In the latter case the system would be restricted to zones that change infrequently. Viability also depends on independent organizations joining to form the committees.
+
+# Contributions
+
+Of immediate interest are critical analysis of the adversary model and of the threshold construction, analysis of the exposed metadata and assessment by DNS administrators of the operational requirements.

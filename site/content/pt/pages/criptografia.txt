@@ -1,101 +1,94 @@
-Esta página explica as peças criptográficas, por que cada uma está ali e do que a segurança depende. Pressupõe familiaridade com conceitos básicos. A sequência de operações está em [Protocolo](page:protocolo).
-
 # Suíte
 
 {table:suite}
 
-A suíte é fixa por versão. Não há negociação por conexão, e portanto não há como forçar um lado a aceitar algoritmos mais fracos.
+A suíte é fixa em cada versão do protocolo, sem negociação por conexão.
 
 # Função pseudoaleatória oblíqua com limiar
 
-É o coração do sistema. Precisa-se de uma função `F(k, nome)` com quatro propriedades:
+A conversão de nomes em índices usa uma função `F(k, nome)` com as seguintes propriedades:
 
-- **pseudoaleatória:** sem `k`, os resultados não se distinguem de ruído;
-- **oblíqua:** quem tem `k` ajuda no cálculo sem ver o nome nem o resultado;
-- **verificável:** quem pede confere que `k` certo foi usado;
-- **com limiar:** `k` está repartido, e só um grupo de tamanho mínimo consegue calcular.
+- pseudoaleatoriedade: sem `k`, as saídas são indistinguíveis de valores aleatórios;
+- obliquidade: o detentor de `k` participa do cálculo sem obter o nome ou a saída;
+- verificabilidade: o cliente confirma que foi usada a chave registrada no manifesto;
+- limiar: `k` está repartida, e o cálculo requer `t` detentores de parcelas.
 
-A base é a VOPRF da RFC 9497 sobre ristretto255 com SHA-512. O cliente leva o nome a um ponto do grupo, multiplica por um número aleatório `r` e envia. Como `r` é uniforme, o ponto enviado é independente do nome: esconde-o **perfeitamente**, e não apenas sob alguma hipótese de dificuldade.
+A construção parte da VOPRF da RFC 9497 sobre ristretto255 com SHA-512. O cliente mapeia o nome para um elemento do grupo e o multiplica por um escalar aleatório uniforme. O elemento enviado ao avaliador tem distribuição independente do nome, portanto a ocultação é perfeita e não depende de hipótese computacional.
 
-O limiar vem do compartilhamento de Shamir. A chave é o termo constante de um polinômio de grau `t − 1`, e cada avaliador tem um ponto dele. Quatro respostas permitem interpolar no expoente e obter o mesmo valor que a chave inteira daria, sem que ela exista em lugar algum.
+O limiar usa compartilhamento de Shamir: a chave é o termo constante de um polinômio de grau `t − 1`, e cada avaliador detém o valor do polinômio em um ponto. A interpolação das respostas de `t` avaliadores produz o resultado que a chave completa produziria.
 
-Cada resposta traz uma prova DLEQ, que mostra que o avaliador usou a parcela correspondente à chave pública que o manifesto registra. Uma resposta errada é descartada, e o cliente usa outra. A implementação passa nos vetores de teste da RFC, inclusive no de avaliação em lote.
+Cada resposta inclui uma prova DLEQ relativa à chave pública do avaliador. Respostas inválidas são descartadas e substituídas pelas de outro avaliador. A implementação é verificada com os vetores de teste da RFC 9497, inclusive os de avaliação em lote.
 
-**O que não está demonstrado.** A VOPRF da RFC 9497 tem análise de segurança. A combinação com limiar, feita desta forma e contra um adversário que escolhe a quem corromper ao longo do tempo, pede uma demonstração própria que ainda não existe.
+A análise de segurança existente cobre a VOPRF da RFC 9497. A combinação com limiar, na forma aqui usada e contra adversário adaptativo, ainda requer demonstração.
 
 # Geração distribuída da chave
 
-Para que ninguém jamais conheça a chave, os avaliadores a geram em conjunto. Cada um sorteia um polinômio, publica compromissos com os coeficientes e entrega a cada colega o seu ponto por canal cifrado. Cada colega confere o que recebeu contra os compromissos. A soma de tudo é a chave.
+Cada avaliador sorteia um polinômio, publica compromissos com os coeficientes e envia a cada participante, por canal cifrado, o valor correspondente. O destinatário confere o valor contra os compromissos. A chave global é a soma dos termos constantes e não é calculada em nenhum ponto do protocolo.
 
-Quem envia um valor inconsistente é identificado, e a cerimônia recomeça sem ele. Não há uma fase de queixas que salve a mesma execução. Isso mantém o protocolo simples e permite que um participante a atrase, embora não anonimamente.
+O participante que envia valor inconsistente é identificado, e a cerimônia deve ser reiniciada sem ele. O protocolo não possui fase de reclamação, o que permite a um participante desonesto atrasar a cerimônia.
 
-# Derivação e separação de domínios
+# Separação de domínios
 
-Todo resumo, assinatura e derivação inclui um rótulo que diz para que serve. Um valor calculado para um fim não pode ser reaproveitado em outro. As estruturas são codificadas em CBOR determinístico, de modo que duas leituras do mesmo dado sempre produzem os mesmos octetos.
+Resumos, assinaturas e derivações incluem um rótulo que identifica a finalidade. As entradas são codificadas em CBOR determinístico.
 
 # Cifragem dos registros
 
-AES-256-GCM-SIV, com uma chave diferente por versão de cada objeto. A escolha do modo SIV é uma precaução: se um gerador de números aleatórios ruim repetir um nonce, o estrago fica limitado a revelar que dois textos são iguais. O cabeçalho público entra como dado autenticado, o que prende o texto cifrado ao índice e à versão.
+Os registros são cifrados com AES-256-GCM-SIV (RFC 8452), com chave distinta por versão de cada objeto. O modo SIV limita o efeito da repetição de um nonce à revelação de que dois textos são iguais. O cabeçalho público é incluído como dado associado e vincula o texto cifrado ao índice e à versão.
 
-O texto é preenchido até um de três tamanhos. Não há compressão, porque o tamanho comprimido depende do conteúdo e já serviu de canal de vazamento em outros protocolos.
+O texto é preenchido até uma das três classes de tamanho, sem compressão, uma vez que o tamanho comprimido depende do conteúdo.
 
-**Quem consegue ler.** Qualquer um que conheça o nome e fale com os avaliadores. Isso é intencional: é um sistema de nomes público. A cifragem protege contra quem tem a base e não conhece os nomes.
+A chave de leitura pode ser obtida por qualquer cliente que conheça o nome e tenha acesso aos avaliadores. A cifragem protege o conteúdo contra detentores do banco que desconhecem os nomes.
 
 # Prova de conhecimento zero
 
-A relação que se prova está em [Protocolo](page:protocolo#o-que-a-prova-demonstra). Inclui assinaturas Ed25519, caminhos de Merkle, HKDF e operações em ristretto255, que são pesadas em circuitos aritméticos.
+A [relação provada](page:protocolo#relacao-provada) inclui verificação de assinaturas Ed25519, caminhos de Merkle, HKDF e operações em ristretto255, de custo elevado em circuitos aritméticos.
 
-A implementação usa a máquina virtual de conhecimento zero **RISC Zero**. O programa provado é escrito em Rust e é o mesmo código que os nós usam. As vantagens são não haver uma segunda versão da regra, em linguagem de circuito, e não precisar de uma cerimônia inicial de confiança. A desvantagem é o custo.
+A implementação usa a máquina virtual de conhecimento zero RISC Zero. O programa provado é o módulo em Rust usado também pelos nós, o que dispensa uma segunda implementação da relação em linguagem de circuito. O sistema de prova não requer configuração inicial confiável. A verificação conjunta das equações de grupo reduziu o custo de uma publicação de 30,1 para 9,5 milhões de ciclos.
 
-Verificar várias equações de grupo de uma vez só dentro da prova reduziu a publicação de 30,1 para 9,5 milhões de ciclos, sem mudar o que se prova.
+O manifesto fixa o identificador do programa, e provas de outros programas são rejeitadas.
 
-O manifesto fixa a impressão digital do programa. Uma prova de outro programa, por mais parecida que seja, é recusada.
+É aceito somente o recibo sucinto. O recibo composto revelaria o número de segmentos da execução. O tempo de geração da prova é observável na máquina do publicador.
 
-**De que depende.** Da solidez e da propriedade de conhecimento zero do RISC Zero, na forma sucinta do recibo. A forma composta não é usada, porque revelaria o número de segmentos da execução. O **tempo** que se leva gerando a prova é observável na máquina de quem publica.
+# Provas de laboratório
 
-# Modo de laboratório
-
-Provas reais atrapalham testes, por demorarem. Existe um modo em que o publicador confere a mesma relação e assina o resultado com uma chave conhecida por todos. É instantâneo e **qualquer pessoa pode forjá-lo**. Um nó só o aceita com a opção explícita `--insecure-lab-proofs`, e uma rede fundada sem ela não o aceita nunca.
+Para testes, o publicador pode verificar a relação localmente e assinar o resultado com uma chave pública de teste, cuja parte secreta é conhecida. Essas provas podem ser forjadas por qualquer pessoa. São aceitas apenas por nós iniciados com `--insecure-lab-proofs`, em redes fundadas com a mesma opção.
 
 # Árvores de Merkle
 
-O estado fica em árvores esparsas de 256 níveis, com SHA-256 e rótulos distintos para folha, nó e vazio, e distintos também entre um mapa e outro. Uma prova enumera os irmãos do caminho, omitindo os vazios. Provar ausência é mostrar que naquela posição há uma subárvore vazia.
+O estado usa árvores esparsas de 256 níveis com SHA-256 e rótulos distintos para folhas, nós internos e posições vazias, e para cada mapa. A prova contém os irmãos não vazios do caminho. A prova de ausência mostra que a posição do índice pertence a uma subárvore vazia.
 
-Como os índices são pseudoaleatórios, a árvore fica equilibrada sozinha, e a forma dela não diz nada sobre os nomes.
+A distribuição pseudoaleatória dos índices mantém a árvore equilibrada, e sua forma é independente dos nomes.
 
-# Assinaturas e finalidade
+# Assinaturas
 
-Ed25519 para credenciais, registros, votos e manifestos. Um checkpoint vale com as assinaturas de mais de dois terços dos validadores.
+Credenciais, registros, votos e manifestos são assinados com Ed25519. Um checkpoint requer assinaturas de mais de dois terços dos validadores.
 
-Vale notar que os validadores **não** conseguem forjar o conteúdo de um registro, nem se todos conspirarem: o cliente confere a assinatura do titular, a da autoridade e a decifragem. O que uma maioria desonesta consegue é omitir, atrasar ou voltar no tempo para quem nunca viu um estado mais novo.
+A autenticidade do conteúdo de um registro depende das chaves do titular e da autoridade, verificadas pelo cliente. Um comitê de validadores inteiramente comprometido poderia omitir ou atrasar alterações e apresentar estado antigo a clientes sem histórico, sem poder forjar registros.
 
-# Tokens cegos
+# Tokens de acesso
 
-Os avaliadores precisam limitar o ritmo de cada cliente. No modo oblíquo eles não sabem o endereço do cliente, então usam tokens de uso único com assinatura cega, na linha do Privacy Pass: o avaliador emite sem ver o que assina, e ao receber o token de volta reconhece que é seu, sem saber a quem o deu. Cada avaliador tem os próprios tokens.
+No modo oblíquo os avaliadores não dispõem do endereço do cliente para limitar a taxa de requisições. O controle usa tokens de uso único obtidos por assinatura cega, na linha do Privacy Pass (RFC 9576). O avaliador reconhece o token que emitiu sem associá-lo ao cliente que o recebeu. Cada avaliador emite os próprios tokens.
 
 # Leitura privada
 
-Há dois métodos:
+No modo com duas réplicas, o cliente envia a cada uma um vetor de bits, e os dois vetores diferem somente na posição desejada. Cada réplica devolve a soma (XOR) das linhas selecionadas; a soma das respostas é a linha consultada. A privacidade é incondicional, desde que as réplicas não colaborem.
 
-- **Dois servidores.** O cliente envia a duas réplicas dois vetores de bits que só diferem na posição desejada. Cada uma devolve a combinação das linhas marcadas, e a diferença entre as respostas é a linha pedida. A privacidade é incondicional, se as duas não conspirarem.
-- **Homomórfico.** Uma réplica só, com a pergunta cifrada. Depende da dificuldade do problema Ring-LWE. Está descrito em [página própria](page:homomorfica).
+No modo homomórfico, uma única réplica processa o vetor de seleção cifrado, com segurança baseada no problema Ring-LWE. Ver [Leitura homomórfica](page:homomorfica).
 
-Nos dois casos o que volta é um trecho da árvore autenticada, conferido contra a raiz. A privacidade não custa a integridade.
+Em ambos, o resultado é um trecho da árvore de Merkle, verificado contra a raiz do checkpoint.
 
-# Hipóteses, em uma lista
+# Hipóteses de segurança
 
-A segurança do conjunto depende de:
-
-- dificuldade do logaritmo discreto, e variantes, em ristretto255;
-- resistência a colisões do SHA-256 e do SHA-512;
-- segurança do AES-256-GCM-SIV, do HKDF e do Ed25519;
-- solidez e conhecimento zero do RISC Zero;
-- no modo homomórfico, Ring-LWE com os parâmetros usados;
-- menos de `t` avaliadores comprometidos na mesma época;
-- no máximo `f` validadores maliciosos;
-- relay e gateway que não conspiram, no modo oblíquo;
-- implementações corretas, o que só o tempo e auditorias mostram.
+- Dificuldade do logaritmo discreto e de suas variantes em ristretto255.
+- Resistência a colisões de SHA-256 e SHA-512.
+- Segurança de AES-256-GCM-SIV, HKDF e Ed25519.
+- Solidez e conhecimento zero do RISC Zero.
+- Dificuldade de Ring-LWE com os parâmetros adotados, no modo homomórfico.
+- Menos de `t` avaliadores comprometidos na mesma época.
+- No máximo `f` validadores com comportamento arbitrário.
+- Ausência de colaboração entre relay e gateway, no modo oblíquo.
+- Correção das implementações, ainda não auditadas.
 
 # Computadores quânticos
 
-O ORDNS **não é resistente** a computadores quânticos. Um que fosse grande o bastante quebraria ristretto255 e Ed25519. Com a chave global calculada a partir da pública, a base copiada hoje poderia ser submetida a um dicionário no futuro. A parte homomórfica se apoia em reticulados e o AES-256 resiste bem, mas isso não salva o conjunto. Trocar a VOPRF por uma resistente é um problema de pesquisa em aberto.
+Um computador quântico de escala suficiente quebraria ristretto255 e Ed25519. A chave global poderia então ser calculada a partir da chave pública, e uma cópia do banco obtida hoje ficaria sujeita a ataque de dicionário. O AES-256 e o esquema homomórfico, baseado em reticulados, não têm ataque quântico eficiente conhecido, mas não compensam a perda da VOPRF. A substituição da VOPRF por construção pós-quântica com custo compatível é problema em aberto.

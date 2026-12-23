@@ -1,23 +1,20 @@
 Altura
-:: Número de ordem de um estado finalizado da rede. Cresce de um em um.
+:: Número de ordem de um estado finalizado da rede.
 
 Ápice
-:: O nome no topo de uma zona, como `empresa.example`.
+:: Nome no topo de uma zona, como `empresa.example`.
 
 Autoridade de registro
-:: Quem atesta que alguém é titular de um domínio. Emite e revoga credenciais.
+:: Entidade que atesta a titularidade de domínios e emite e revoga credenciais.
 
 Avaliador
-:: Operador que guarda uma parcela da chave global e ajuda a calcular índices sem ver os nomes.
+:: Operador que detém uma parcela da chave global e participa do cálculo de índices sem acesso aos nomes.
 
 AXFR
 :: Transferência completa de uma zona entre servidores DNS.
 
 Balde
-:: Trecho da base lido de uma vez nos modos privados. É uma subárvore do mapa autenticado.
-
-Bizantino
-:: Diz-se de um participante que pode se comportar de qualquer maneira, inclusive mentir. Um sistema tolerante a falhas bizantinas funciona apesar de alguns deles.
+:: Subárvore do mapa autenticado, unidade de leitura dos modos privados.
 
 CBOR
 :: Formato binário de dados. A forma determinística garante uma única representação para cada valor.
@@ -26,16 +23,16 @@ Checkpoint
 :: Resumo do estado em uma altura, assinado por mais de dois terços dos validadores.
 
 Conhecimento zero
-:: Propriedade de uma prova que convence de que algo é verdade sem revelar por quê.
+:: Propriedade de uma prova que atesta uma afirmação sem revelar os dados que a sustentam.
 
 Cota
 :: Número de escritas por dia que uma credencial permite.
 
 Credencial
-:: Documento assinado pela autoridade que liga uma chave a uma zona. No código, `Grant`.
+:: Documento assinado pela autoridade de registro que associa uma chave a uma zona (`Grant`).
 
 DLEQ
-:: Prova de que dois pares de pontos têm o mesmo expoente secreto. Mostra que o avaliador usou a parcela certa.
+:: Prova de que dois pares de pontos têm o mesmo expoente secreto. Usada para verificar que o avaliador empregou a parcela registrada.
 
 DNSSEC
 :: Extensão do DNS que assina os registros.
@@ -44,19 +41,22 @@ DoH e DoT
 :: DNS transportado sobre HTTPS e sobre TLS.
 
 Envelope
-:: O objeto cifrado como aparece na rede: índice, versão, prazo, texto cifrado e resumo da prova.
+:: Forma publicada de um objeto: índice, versão, prazo, texto cifrado e resumo da prova.
 
 Escopo migrado
 :: Espaço de nomes que a governança declarou servido somente pelo ORDNS.
 
+Falha bizantina
+:: Comportamento arbitrário de um participante, inclusive malicioso.
+
 Finalidade
-:: Garantia de que uma mudança confirmada não será desfeita.
+:: Garantia de que uma alteração confirmada não será revertida.
 
 Gateway
-:: No modo oblíquo, quem abre o pacote e fala com a rede, sem saber de quem veio.
+:: No modo oblíquo, intermediário que decifra a requisição e a encaminha à rede sem conhecer o endereço de origem.
 
 Geração
-:: Número da chave global dos avaliadores. Muda apenas quando a própria chave muda.
+:: Número de ordem da chave global dos avaliadores.
 
 Governança
 :: Conjunto de chaves que, por limiar, altera a configuração da rede.
@@ -77,7 +77,7 @@ Marcador
 :: Valor de uso único que comprova o gasto de uma unidade de cota sem identificar a zona. Em inglês, nullifier.
 
 Merkle, árvore de
-:: Estrutura que resume muitos dados em um único valor e permite provar que um dado está, ou não está, entre eles.
+:: Estrutura que resume um conjunto de dados em um valor e permite provar a presença de um elemento. A variante esparsa permite provar também a ausência.
 
 NODATA
 :: Resposta de que o nome existe, mas não tem registros do tipo pedido.
@@ -86,22 +86,22 @@ NXDOMAIN
 :: Resposta de que o nome não existe.
 
 Oblíquo
-:: Diz-se de quem executa uma tarefa sem ficar sabendo sobre o que ela é.
+:: Qualifica o protocolo em que uma das partes executa o cálculo sem conhecer a entrada.
 
 OHTTP
-:: HTTP oblíquo. Separa quem conhece o endereço de quem conhece o conteúdo.
+:: HTTP oblíquo (RFC 9458).
 
 Parcela
-:: Pedaço da chave global guardado por um avaliador.
+:: Fração da chave global mantida por um avaliador.
 
 PIR
-:: Recuperação privada de informação: ler um item de um banco sem revelar qual.
+:: Recuperação privada de informação: leitura de um item de um banco sem revelar qual.
 
 Ponte
-:: Programa que mantém uma réplica local e atende DNS comum.
+:: Programa que mantém uma réplica local e atende consultas DNS.
 
 Relay
-:: Intermediário que conhece o endereço do cliente e não lê o que transporta.
+:: No modo oblíquo, intermediário que conhece o endereço do cliente e não tem acesso ao conteúdo.
 
 Réplica
 :: Nó que guarda uma cópia integral do estado e responde a consultas.
@@ -116,7 +116,7 @@ Stub
 :: Resolvedor local que atende os programas da própria máquina.
 
 Titular
-:: Quem controla uma zona. Também chamado de publicador.
+:: Detentor da chave e da credencial de uma zona. Também chamado de publicador.
 
 TSIG
 :: Assinatura com chave compartilhada para mensagens entre servidores DNS.
@@ -125,10 +125,10 @@ TTL
 :: Tempo durante o qual uma resposta pode ser guardada em cache.
 
 tVOPRF
-:: Função pseudoaleatória oblíqua e verificável com limiar. É como o nome vira índice.
+:: Função pseudoaleatória oblíqua e verificável com limiar. Usada para calcular o índice de um nome.
 
 Validador
-:: Operador que confere mudanças, decide a ordem delas e assina checkpoints.
+:: Operador que verifica alterações, participa da ordenação por consenso e assina checkpoints.
 
 zkVM
 :: Máquina virtual que produz uma prova de que um programa foi executado corretamente.

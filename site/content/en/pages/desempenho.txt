@@ -1,0 +1,78 @@
+# Measurement environment
+
+Measurements were taken on a virtual machine with 4 Intel Xeon cores at 2.3 GHz and 15 GB of memory, without a GPU, shared by the clients, the 15 nodes of the network and the reference DNS server.
+
+Network latency is emulated by an intermediary that delays, drops and counts the octets of each connection. The round-trip times are:
+
+{table:rtt}
+
+The reference DNS serves the same names, signed with DNSSEC, in two chained zones, from a nearby server with all data in memory. This configuration favours the DNS, as it excludes recursion over the internet. The ORDNS network used laboratory proofs, which do not affect reads.
+
+# Latency
+
+{table:latencia}
+
+In "cold", the client starts without connections and without a cache. In "new name", a client already connected resolves a name for the first time. The 95th percentile is denoted p95.
+
+The latency of a new name is determined by the fourth fastest evaluator response, located 90 ms away in the configuration used. Bringing the evaluators closer would reduce this value and, possibly, their independence from each other.
+
+# Packet loss and failures
+
+{table:perdas}
+
+The 5-second increments in the DNS correspond to the retransmission time of the reference client; other clients adopt shorter intervals. ORDNS uses QUIC, which retransmits sooner.
+
+With three evaluators out of operation, all lookups were answered. With four, new names are not resolved.
+
+# Bridge throughput
+
+Cached answers, with each server restricted to one core and repeated queries over 20 names:
+
+{table:vazao}
+
+New names, with the complete network on 4 cores and no emulated latency:
+
+{table:novos}
+
+Each new name requires an elliptic curve multiplication from the evaluators. Grouping up to 64 names per DLEQ proof increased throughput about 12 times. In a real network the round-trip time to the evaluators is added.
+
+The bridge keeps the index and the read key while memory is available and the global key does not change. After the TTL expires, resolving the same name needs no new evaluation.
+
+# Bridge cache
+
+The bridge keeps answers in DNS format and invalidates them when the record is created, changed or removed, when the credential is revoked or when the manifest changes, regardless of the TTL. If the local state exceeds the maximum age because contact with the network was lost, the bridge answers `SERVFAIL`.
+
+Resolvers with their own cache, placed in front of the bridge, keep answers until the TTL expires.
+
+# Propagation
+
+{table:propagacao}
+
+The values exclude proof generation.
+
+# Proof generation
+
+{table:provas}
+
+The machine was running other tasks during the measurement, so the times are higher than those of a dedicated machine. Generation on a GPU has not been tested. Verification, at about 18 ms, is the only proof operation required of the other nodes.
+
+# Private reads
+
+{table:pir}
+
+# Use in large-scale resolvers
+
+For cached answers, the throughput per core of the bridge is equivalent to that of NSD, and bridges operate independently of each other. Four questions remain open for use at the scale of a public resolver:
+
+- the continuous volume of new names, to be sized with the evaluators;
+- keeping the full state in each bridge, tested with thousands of objects;
+- the publication limit of the network, described in [Architecture](page:arquitetura#scale);
+- behaviour under real traffic.
+
+# Aspects not measured
+
+- Real networks, with geographically distributed nodes and clients.
+- Databases with more than 100 thousand objects.
+- Persistence of secrets in memory.
+- Timing side channels at the relay.
+- Proof generation on a GPU.

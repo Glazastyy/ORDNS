@@ -1,66 +1,54 @@
-A criptografia homomórfica permite fazer contas com dados cifrados sem decifrá-los. O ORDNS a usa para que uma réplica responda a uma consulta **sem saber o que foi perguntado e sem saber o que respondeu**.
+O modo homomórfico permite que uma única réplica responda a uma consulta sem conhecer o índice solicitado nem o objeto devolvido. A técnica é a recuperação privada de informação (PIR) computacional.
 
-# O problema que ela resolve
+# Motivação
 
-No modo direto, a réplica vê um índice opaco. Ela não sabe o nome, mas pode contar quantas vezes o índice aparece, e, se suspeitar de um nome, confirmar a suspeita perguntando aos avaliadores.
+No modo direto, a réplica observa o índice e pode contar suas repetições ou confirmar a suspeita sobre um nome. O modo com duas réplicas elimina essa observação sob a hipótese de que elas não colaborem, o que pode não se verificar quando têm o mesmo operador, o mesmo provedor de hospedagem ou estão sujeitas à mesma ordem judicial. O modo homomórfico dispensa a hipótese.
 
-O modo com dois servidores resolve isso, desde que as duas réplicas não conspirem. Às vezes não dá para garantir isso: elas podem ser do mesmo dono, estar no mesmo provedor ou receber a mesma ordem judicial. O modo homomórfico dispensa a suposição. Uma réplica basta, e pode ser a pior de todas.
+# Procedimento
 
-# Como funciona, em linguagem comum
+1. A base é dividida em baldes, cada um correspondente a uma subárvore do mapa autenticado (128 baldes para mil objetos, 2048 para cem mil). O balde é determinado pelos bits iniciais do índice.
+2. O cliente gera uma chave homomórfica nova a cada leitura, de forma que consultas distintas não possam ser associadas.
+3. O cliente cifra a posição do balde em forma comprimida. A réplica a expande em um vetor de seleção cifrado, com a técnica do SealPIR.
+4. A réplica multiplica cada balde pelo elemento correspondente do vetor e soma os resultados. O elemento é a cifra de 1 na posição solicitada e a de 0 nas demais, portanto a soma é a cifra do balde solicitado.
+5. O cliente decifra o balde e recalcula a raiz da árvore, que deve coincidir com a do checkpoint.
 
-Imagine que a réplica tem uma lista de caixas numeradas e você quer a caixa 37 sem que ela saiba. Você envia uma sequência de cadeados fechados, um por caixa. Dentro de cada cadeado há um 0, menos no 37, em que há um 1. A réplica não consegue ver dentro.
+O esquema é o BFV, com polinômios de grau 4096 e módulo de aproximadamente 109 bits, parâmetros associados a 128 bits de segurança pelo padrão HomomorphicEncryption.org.
 
-Ela multiplica cada caixa pelo cadeado correspondente e soma tudo, sem abrir nada. Caixas multiplicadas por 0 somem, e a que foi multiplicada por 1 fica. O resultado é um cadeado fechado com o conteúdo da caixa 37 dentro, e só você tem a chave.
+# Integridade
 
-A réplica fez exatamente o mesmo trabalho que faria para qualquer outra caixa.
+A cifragem homomórfica não assegura que a réplica executou o cálculo corretamente. No ORDNS essa garantia vem da etapa 5: como o balde é parte de uma árvore autenticada, um resultado incorreto produz raiz divergente. A mesma verificação prova a ausência de um nome.
 
-# Como funciona, com mais precisão
+# Informação obtida pela réplica
 
-- A base é dividida em **baldes**. Cada balde é uma subárvore do mapa autenticado: 128 baldes com mil objetos, 2048 com cem mil. O índice determina o balde, então não é preciso consultar um diretório.
-- O cliente gera uma **chave nova a cada leitura**, para que duas consultas não possam ser ligadas.
-- A posição desejada vai cifrada e comprimida, e a réplica a expande no vetor de seleção, com a técnica do SealPIR.
-- O esquema é o BFV, com polinômios de grau 4096 e módulo de cerca de 109 bits, que a norma da área associa a 128 bits de segurança.
-- A réplica multiplica a base inteira pela seleção e devolve o balde cifrado.
-- O cliente decifra e confere o balde **contra a raiz assinada pelos validadores**.
+A réplica observa a ocorrência da leitura, o instante e, quando não há relay, o endereço do cliente. O balde, o objeto e a existência do nome permanecem ocultos.
 
-O último passo é o que torna a integração interessante. A criptografia homomórfica, sozinha, não garante que o servidor fez a conta certa. Aqui, o resultado é um pedaço de uma árvore autenticada. Se a réplica errar ou mentir, a raiz não fecha. A mesma conferência serve para provar que o nome **não** existe.
-
-# O que a réplica aprende
-
-Que alguém fez uma leitura privada, quando, e de que endereço, se não houver relay. Não aprende o objeto, o balde, nem se algo foi encontrado.
-
-# Quanto custa
+# Custo
 
 {table:pir}
 
-Medido em uma máquina de 4 núcleos, sem rede. O modo homomórfico usa até 4 núcleos por leitura.
+Medições em máquina de 4 núcleos, sem latência de rede. O modo homomórfico usa até 4 núcleos por leitura.
 
-O custo não é um defeito de implementação que se possa consertar por completo. Para não revelar o que foi lido, o servidor **precisa** tocar em toda a base. Se deixasse de tocar em um pedaço, saberia que não era aquele. Existem esquemas com pré-processamento que reduzem o trabalho por consulta, com outros compromissos. Não estão implementados.
+O processamento cresce linearmente com a base. Um servidor que deixasse de processar parte dos dados saberia que a posição consultada não está nela. Há esquemas com pré-processamento que reduzem o custo por consulta, não implementados nesta versão.
 
-# Limites
+# Limitações
 
-- **Memória.** A base preparada para a conta ocupa cerca de sete vezes mais que os dados. Cada réplica reserva até 1 GiB por padrão (`homomorphic_mib`). Com 100 mil objetos seriam necessários 1,2 GB. Acima do limite, a réplica recusa.
-- **Falha fechada.** Se a réplica recusa, o cliente dá erro. Ele não volta a ler às claras sem avisar.
-- **Falha seletiva.** Uma réplica maliciosa pode estragar a resposta apenas para certos baldes e observar se o cliente tenta de novo. A mentira é detectada, mas a nova tentativa revela algo.
-- **Biblioteca não auditada.** A implementação do BFV vem de uma biblioteca de código aberto (`fhe`) que não passou por auditoria.
-- **Só a leitura.** A escrita já é protegida pela prova de conhecimento zero, e a avaliação do nome já é cega. O endereço se esconde com `--oblivious`.
+- A base preparada para o cálculo ocupa cerca de sete vezes o tamanho dos dados. O limite padrão por réplica é de 1 GiB (parâmetro `homomorphic_mib`); 100 mil objetos requerem 1,2 GB. Acima do limite, a réplica recusa a consulta.
+- Diante de recusa, o cliente retorna erro e não repete a consulta no modo direto.
+- Uma réplica maliciosa pode corromper a resposta apenas para determinados baldes e observar se o cliente repete a consulta. A corrupção é detectada, mas a repetição fornece informação parcial sobre a posição.
+- A biblioteca que implementa o BFV (`fhe`, de código aberto) não foi auditada.
 
-# É melhor que o modo normal?
+# Escolha do modo de leitura
 
-É mais privado e muito mais caro. Para um resolvedor que atende milhões de pessoas, não serve como padrão: uma máquina como a do ensaio faria menos de uma leitura por segundo com 100 mil objetos.
+Com 100 mil objetos, uma réplica de 4 núcleos executa menos de uma leitura homomórfica por segundo. O modo é adequado a clientes com poucas consultas e requisito de ocultá-las de qualquer servidor.
 
-O uso indicado é o de quem consulta poucos nomes e tem um bom motivo para que nenhum servidor saiba quais. Para os demais casos:
+Para resolvedores recomenda-se a [ponte](page:adotar), cuja leitura é local. Quando se pode supor que duas réplicas não colaboram, `--private=two-server` reduz o tempo de processamento por réplica em cerca de 150 vezes para essa base. O modo direto atende os casos em que basta verificar a resposta.
 
-- quem opera um resolvedor deve usar a [ponte](page:adotar), que mantém uma réplica local e não expõe nenhuma leitura;
-- quem confia que duas réplicas não conspiram deve usar `--private=two-server`, centenas de vezes mais barato;
-- quem só quer resolver nomes com verificação deve usar o modo direto.
-
-# Como usar
+# Uso
 
     ordns resolve www.empresa.example A --private
     ordns resolve www.empresa.example A --private --oblivious
     ordns stub --listen 127.0.0.1:5353 --private
 
-Para testar o custo na sua máquina:
+Medição local do custo:
 
     cargo run --release -p ordns-eval -- private-reads

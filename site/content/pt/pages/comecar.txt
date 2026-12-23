@@ -1,83 +1,84 @@
-Em poucos minutos dá para ter uma rede ORDNS completa na sua máquina: 7 avaliadores, 4 validadores, 2 réplicas, um relay e um gateway, todos em um processo só.
+Procedimento para executar uma rede completa em um computador: 7 avaliadores, 4 validadores, 2 réplicas, um relay e um gateway, em um único processo.
 
-# Antes de começar
+# Requisitos
 
-- O **código-fonte ainda não está aberto ao público**. Os passos abaixo valem para quem tem acesso ao repositório.
-- É preciso Rust estável recente e um compilador C.
-- O modo usado aqui tem provas de laboratório: instantâneas e **forjáveis por qualquer um**. Serve para aprender e testar. Não proteja nada com ele.
+- Acesso ao repositório. O código-fonte ainda não é público.
+- Rust estável em versão recente e um compilador C.
 
-# Compilar
+O procedimento usa provas de laboratório, que podem ser forjadas e se destinam somente a testes.
 
-No diretório do código:
+# Compilação
+
+No diretório do código-fonte:
 
     cargo build --release -p ordns-node
     export PATH="$PWD/target/release:$PATH"
     export ORDNS_INSECURE_LAB_PROOFS=true
 
-# Subir a rede
+# Inicialização da rede
 
     ordns devnet init --insecure-lab-proofs
     ordns devnet run &
     ordns status
 
-`status` mostra o checkpoint verificado e a altura de cada nó. A rede local já vem com uma autoridade de registro que pode certificar nomes sob `example`.
+O comando `status` exibe o checkpoint verificado e a altura de cada nó. A rede criada inclui uma autoridade de registro com competência sobre `example`.
 
-# Obter uma zona
-
-O titular cria as chaves e um pedido. A autoridade responde com a credencial. O titular a instala.
+# Criação de uma zona
 
     ordns zone init empresa.json empresa.example
     ordns registrar issue empresa.json.request --out grant.json
     ordns zone install empresa.json grant.json
 
-O arquivo `empresa.json` é secreto: contém a chave da zona. Defina `ORDNS_PASSPHRASE` antes de criá-lo para que seja gravado cifrado.
+O primeiro comando gera as chaves e o pedido de credencial; o segundo é executado pela autoridade de registro; o terceiro instala a credencial recebida.
 
-# Publicar
+O arquivo `empresa.json` contém a chave da zona e deve ser mantido em sigilo. Se a variável `ORDNS_PASSPHRASE` estiver definida na criação, o arquivo é gravado cifrado.
+
+# Publicação de registros
 
     ordns zone set empresa.json api.empresa.example "A 300 192.0.2.10" "TXT 60 olá"
     ordns zone set empresa.json www.empresa.example "CNAME 300 api.empresa.example"
     ordns zone list empresa.json
 
-Cada `set` publica o conjunto **completo** de registros daquele nome e substitui o anterior.
+O comando `set` publica o conjunto completo de registros do nome e substitui o anterior.
 
-# Resolver
+# Resolução de nomes
 
     ordns resolve www.empresa.example A
     ordns resolve nao-existe.empresa.example A
     ordns resolve www.empresa.example A --oblivious --private
 
-O primeiro segue o CNAME e mostra o endereço. O segundo devolve uma ausência com prova. O terceiro passa pelo relay e usa criptografia homomórfica.
+O primeiro comando segue o CNAME até o endereço. O segundo retorna ausência com prova. O terceiro usa o relay e a leitura homomórfica.
 
-# Usar com programas comuns
+# Resolvedor local
 
     ordns stub --listen 127.0.0.1:5353 &
     dig @127.0.0.1 -p 5353 www.empresa.example
 
-O `stub` atende DNS comum na própria máquina, com todas as verificações feitas ali.
+O `stub` atende DNS convencional e verifica as respostas localmente.
 
-# Revogar
+# Revogação de uma zona
 
     ordns registrar revoke empresa.example
     ordns resolve www.empresa.example A --fresh
 
-O resultado passa a ser `REVOKED`, que é diferente de "não existe".
+A resolução passa a retornar `REVOKED`.
 
-# O ensaio completo com servidores DNS
+# Teste de integração com servidores DNS
 
-Se você tiver BIND, `dig` e, opcionalmente, outros servidores instalados:
+Requer BIND e `dig`. Outros servidores são incluídos no teste quando instalados.
 
     scripts/existing-dns.sh target/release/ordns /tmp/ordns-teste
 
-O roteiro publica uma zona a partir do BIND, liga a ponte, configura cada servidor com o que `ordns connect` imprime, muda a zona, confere que a mudança chega a todos e que ninguém recorre ao DNS comum quando a ponte cai. No fim aparece `PASSED` com a lista dos servidores testados.
+O script publica uma zona a partir do BIND, inicia a ponte e configura cada servidor com a saída de `ordns connect`. Em seguida altera a zona, confere a propagação e interrompe a ponte para verificar que nenhum servidor recorre ao DNS convencional. A última linha exibe `PASSED` e a relação dos servidores testados.
 
-# Provas reais
+# Geração de provas reais
 
-Todos os nós sabem verificar provas reais. Para gerá-las:
+Todos os nós verificam provas reais. A geração requer compilação específica:
 
     cargo build --release -p ordns-node --features prove
 
-A compilação pode levar dezenas de minutos. Depois crie uma rede sem `--insecure-lab-proofs`, e sem a variável `ORDNS_INSECURE_LAB_PROOFS`. Em uma máquina de 4 núcleos, prepare-se para esperar mais de uma hora por publicação.
+A compilação pode levar dezenas de minutos. A rede deve ser criada sem `--insecure-lab-proofs` e sem a variável `ORDNS_INSECURE_LAB_PROOFS`. Em 4 núcleos, cada publicação leva mais de uma hora.
 
-# Quando algo falha
+# Problemas comuns
 
 {table:problemas}

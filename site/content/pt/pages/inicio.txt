@@ -1,36 +1,38 @@
-O ORDNS é um sistema de nomes para a internet, como o DNS, com uma diferença de princípio: **quem guarda e entrega os registros não consegue saber quais registros está guardando**. E quem pergunta não precisa acreditar em quem responde, porque cada resposta vem com uma prova que o próprio programa do usuário confere.
+O ORDNS (Oblivious Replicated Domain Name System) é um sistema de nomes de domínio cujos servidores armazenam registros cifrados, indexados por valores de 256 bits dos quais não se obtém o nome correspondente. O cliente verifica cada resposta contra um estado assinado por um comitê de validadores.
 
-Os nomes continuam os mesmos. `empresa.com.br` continua sendo `empresa.com.br`, comprado e renovado no mesmo lugar, com as mesmas regras. Não há moeda, mineração, leilão de nomes nem uma nova autoridade central. O que muda é a infraestrutura que armazena e distribui as respostas.
+A hierarquia de nomes do DNS é preservada, assim como as autoridades de registro. O titular de `empresa.com.br` no DNS é o titular de `empresa.com.br` no ORDNS.
 
-# O problema em um parágrafo
+Versão atual: 0.1, experimental. O código não passou por auditoria externa e não há rede pública em operação. A página [Situação do projeto](page:situacao) relaciona o que está implementado, o que foi testado e o que está pendente.
 
-O DNS foi desenhado para ser público e rápido, não discreto. O servidor que hospeda uma zona vê a zona inteira. Quem consegue uma cópia dela ganha um mapa da organização: servidores internos, ambientes de teste, fornecedores, clientes. Cifrar a conexão entre você e o resolvedor protege o trajeto, mas o resolvedor continua vendo a pergunta, e os servidores continuam vendo os dados. O ORDNS trata dessa parte: o armazenamento e a consulta em si.
+# Escopo
 
-# A ideia em cinco frases
+No DNS, o operador de um servidor autoritativo tem acesso ao conteúdo integral das zonas que hospeda. DNS sobre TLS e DNS sobre HTTPS cifram o transporte até o resolvedor e deixam essa condição inalterada; o DNSSEC autentica os registros, que continuam legíveis. O ORDNS trata do armazenamento e da consulta: permite que uma zona seja replicada por operadores sem relação de confiança com o titular.
 
-- Cada nome vira um **índice opaco**: um número de 256 bits que não revela o nome.
-- Calcular esse índice exige a ajuda de um grupo de **avaliadores** independentes, que participam da conta **sem ver o nome**.
-- O conteúdo é cifrado com uma chave que só quem conhece o nome consegue obter, e depois é copiado para qualquer número de **réplicas**.
-- Para alterar um registro, o dono apresenta uma **prova de conhecimento zero**: demonstra que tem direito sobre aquele nome sem dizer qual nome é.
-- Um grupo de **validadores** ordena as mudanças e assina o estado resultante, e o cliente confere cada resposta contra essa assinatura.
+# Mecanismo
 
-# O que se ganha
+1. O nome é convertido em um índice e em uma chave de leitura por uma função pseudoaleatória oblíqua com limiar. A chave da função é repartida entre sete avaliadores, dos quais quatro precisam responder. Os avaliadores recebem o nome cegado por um fator aleatório.
+2. O titular cifra o registro com uma chave derivada da chave de leitura e gera uma prova de conhecimento zero de que possui credencial válida para o nome.
+3. Os validadores verificam a prova, ordenam as alterações por consenso bizantino e assinam um checkpoint do estado a cada 5 segundos.
+4. As réplicas distribuem o estado e respondem a consultas por índice, com uma prova de Merkle de presença ou de ausência.
+5. O cliente verifica o checkpoint, o caminho de Merkle, a assinatura do titular e a credencial antes de entregar o resultado à aplicação.
 
-- **Uma cópia do banco não é um catálogo.** Quem rouba, compra ou opera uma réplica tem objetos cifrados, sem nomes, sem tipos e sem indicação de quais pertencem à mesma zona. Não dá para testar palavras de um dicionário contra essa cópia.
-- **Ninguém precisa confiar na réplica.** Ela pode mentir, omitir ou servir dado velho: o cliente percebe e recusa.
-- **"Não existe" também vem com prova.** A ausência de um nome é demonstrada, não apenas afirmada.
-- **Dá para esconder até qual objeto foi lido.** Com [criptografia homomórfica](page:homomorfica), a réplica calcula a resposta sem saber o que foi pedido nem o que devolveu.
-- **Não é preciso trocar nada para experimentar.** Uma [ponte](page:adotar) liga o ORDNS a Unbound, BIND, PowerDNS, Knot, dnsmasq e CoreDNS.
+# Propriedades
 
-# O que isto ainda não é
+- A posse de uma réplica não permite enumerar os nomes armazenados nem testar um dicionário localmente. Cada tentativa depende da resposta de quatro avaliadores, sujeita a limite de taxa.
+- Respostas adulteradas são rejeitadas pelo cliente, inclusive a negação falsa de um nome existente.
+- A leitura pode ocultar da réplica o objeto consultado, por [recuperação privada de informação](page:homomorfica) com uma réplica (criptografia homomórfica) ou com duas.
+- Resolvedores existentes acessam o ORDNS por uma [ponte DNS](page:adotar), testada com Unbound, BIND, PowerDNS, Knot Resolver, dnsmasq e CoreDNS.
 
-O ORDNS é **pesquisa**. O código funciona e foi testado de ponta a ponta, mas nenhum especialista externo o auditou, ele nunca rodou na internet real, e não existe hoje uma rede ORDNS pública. Algumas construções criptográficas ainda não têm demonstração formal de segurança. Publicar um registro com prova real leva muitos minutos em um computador comum. Tudo isso está descrito em [Segurança e limites](page:seguranca) e em [Situação do projeto](page:situacao). Não o use hoje para proteger algo que não possa vazar.
+# Restrições da versão 0.1
 
-# Por onde começar a ler
+- Gerar a prova de uma publicação leva cerca de 1 h 36 min em 4 núcleos de processador, sem GPU.
+- São aceitos os tipos A, AAAA, CNAME, MX e TXT, em nomes de host.
+- O prazo máximo de um registro é de 7 dias, ao fim dos quais precisa ser republicado.
+- A construção com limiar e a relação provada ainda não têm demonstração formal de segurança.
 
-- Quer entender a motivação: [Por que o ORDNS existe](page:por-que).
-- Quer saber se serve para você: [Para que serve](page:para-que).
-- Quer entender o mecanismo sem matemática: [Como funciona](page:como-funciona).
-- Administra servidores DNS: [Usar com o DNS que você já tem](page:adotar).
-- É da área de segurança ou criptografia: [Protocolo](page:protocolo), [Criptografia](page:criptografia) e [Segurança e limites](page:seguranca).
-- Quer ver funcionando: [Começar](page:comecar).
+# Documentação
+
+- [Motivação](page:por-que) e [aplicações](page:para-que).
+- [Funcionamento](page:como-funciona), para uma visão geral das operações.
+- [Arquitetura](page:arquitetura), [protocolo](page:protocolo) e [criptografia](page:criptografia), para a especificação das partes.
+- [Instalação](page:comecar), [integração com DNS](page:adotar) e [operação de uma rede](page:operar), para uso do programa.

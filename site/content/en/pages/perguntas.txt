@@ -1,0 +1,101 @@
+# Relation to the DNS
+
+## Does ORDNS replace the DNS?
+
+It replaces resolution of the scopes declared as migrated in each network. Other names remain in the DNS, and ownership of domains is unchanged.
+
+## Is it necessary to register a new domain?
+
+The existing domain is used. The registration authority of the scope must take part in the ORDNS network in order to issue the credential.
+
+## Is there a public network?
+
+Not yet. Each interested party runs its own network, locally or in a consortium.
+
+## Can the system be used in production?
+
+Version 0.1 is intended for research and tests. An external audit and operation in a real network are still lacking.
+
+## Which applications are compatible?
+
+Any application that uses DNS, through the local `stub` or a resolver connected to the bridge. There is no native client for browsers or mobile devices.
+
+# Governance
+
+## Is ORDNS a blockchain?
+
+The system keeps a chained history and uses Byzantine consensus among validators admitted by the governance. It has no currency, mining, transaction fees or open participation in consensus.
+
+## Who administers the network?
+
+The governance, defined at foundation, changes the committees, the admitted authorities and the parameters by a threshold of signatures. Ownership of names is the responsibility of the registration authorities, within their scopes.
+
+## Can a registration authority suspend a zone?
+
+It can revoke the credential, with an effect equivalent to the suspension of a domain in the DNS. The revocation appears in the history without identifying the zone.
+
+## Can a replica be compelled to block a name?
+
+An index can be blocked, provided that it has been computed from the name. Other replicas are not affected. The operator does not have the list of stored names.
+
+# Privacy
+
+## Do the evaluators know the names looked up?
+
+Evaluators receive a group element multiplied by a random scalar, whose distribution is independent of the name. They observe the source address of the request, except in the oblivious mode.
+
+## Can a subdomain published in ORDNS be discovered?
+
+It can, by anyone who guesses the name and looks it up, or through disclosure elsewhere, such as in certificate transparency logs. The system prevents the list of names from being obtained from the database.
+
+## Does hiding the name dispense with authentication in the service?
+
+No. The service must have its own access control.
+
+## Does the bridge provide anonymity?
+
+The operator of the bridge has access to the queries of the users it serves. The operators of replicas and evaluators do not.
+
+## What is the effect on abuse investigation?
+
+Enumerating zones from copies, a method also used by defence teams, is no longer possible. Traffic, reports, certificates and content remain available. The domain is still bound to the registration authority, which can revoke it.
+
+# Operation
+
+## Why does publication take so long?
+
+The time is spent generating the zero-knowledge proof, about 1 h 36 min on 4 cores. Verification takes about 18 ms.
+
+## How are urgent changes handled?
+
+The current version does not serve changes needed sooner than the time to generate a proof. A stable address can be published and the switch made behind it, by a load balancer or proxy.
+
+## What happens if the network stops finalizing heights?
+
+After 60 seconds, clients reject the state because of its age, and names in the migrated scopes return an error. The limit prevents an interruption from being used to hide revocations.
+
+## How many validator failures are tolerated?
+
+One in a committee of 4 members, two in 7 and three in 10.
+
+## Does homomorphic encryption affect ordinary lookups?
+
+No. It is used only with the `--private` option.
+
+# Project
+
+## Why not use a trusted execution environment, such as SGX?
+
+Confidentiality would depend on the processor manufacturer and on the absence of flaws in a technology with an extensive history of vulnerabilities. The threshold distributes that dependency among organizations.
+
+## Why Rust?
+
+The language offers memory safety without a garbage collector, and the same code is compiled for the nodes and for the proof virtual machine.
+
+## What does "oblivious" mean?
+
+It qualifies a protocol in which one of the parties performs the computation without knowing the input.
+
+## What is the licence?
+
+MIT.

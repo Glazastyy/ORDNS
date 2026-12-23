@@ -1,101 +1,101 @@
 {
   "inicio": {
     "title": "ORDNS: Oblivious Replicated Domain Name System",
-    "description": "Um sistema de nomes em que os servidores guardam e entregam respostas sem saber quais nomes guardam, e em que o cliente confere tudo o que recebe."
+    "description": "Sistema de nomes de domínio com registros cifrados, índices opacos e respostas verificáveis pelo cliente."
   },
   "por-que": {
     "slug": "por-que",
-    "title": "Por que o ORDNS existe",
-    "description": "O que o DNS resolveu, o que ficou de fora, por que cifrar a conexão não basta e por que um simples hash dos nomes também não."
+    "title": "Motivação",
+    "description": "Exposição das zonas aos operadores de DNS, limitações do hash de nomes e solução adotada."
   },
   "para-que": {
     "slug": "para-que-serve",
-    "title": "Para que serve",
-    "description": "Situações em que o ORDNS ajuda, para quem, em que medida, e situações em que ele é a escolha errada."
+    "title": "Aplicações",
+    "description": "Casos de uso atendidos e não atendidos pelo ORDNS."
   },
   "como-funciona": {
     "slug": "como-funciona",
-    "title": "Como funciona, sem matemática",
-    "description": "O caminho de um nome, da publicação à resposta, explicado do começo e em linguagem comum."
+    "title": "Funcionamento",
+    "description": "Participantes e operações de emissão, publicação, resolução, negação e revogação."
   },
   "comparacao": {
     "slug": "comparacao",
     "title": "Comparação com outras tecnologias",
-    "description": "DNSSEC, DoH, DoT, ODoH, NSEC5, GNS e nomes em blockchain: o que cada um protege e onde o ORDNS difere."
+    "description": "DNSSEC, NSEC5, DoT, DoH, ODoH, GNS e nomes em blockchain em relação ao ORDNS."
   },
   "arquitetura": {
     "slug": "arquitetura",
     "title": "Arquitetura",
-    "description": "Papéis, planos, estado replicado, consenso, checkpoints, sincronização e parâmetros da rede."
+    "description": "Planos, estado replicado, consenso, checkpoints, distribuição, manifesto e escala."
   },
   "protocolo": {
     "slug": "protocolo",
-    "title": "Protocolo em detalhe",
-    "description": "Nomes, credenciais, registros, envelopes, publicação, resolução, negação, revogação, transferência e rotação de chaves."
+    "title": "Protocolo",
+    "description": "Estruturas e operações da versão 0.1."
   },
   "criptografia": {
     "slug": "criptografia",
     "title": "Criptografia",
-    "description": "tVOPRF, derivações, cifragem, prova de conhecimento zero, árvores de Merkle e as hipóteses de que tudo isso depende."
+    "description": "Primitivas, construções e hipóteses de segurança."
   },
   "privacidade": {
     "slug": "privacidade",
-    "title": "Privacidade: quem vê o quê",
-    "description": "O que cada participante aprende em cada modo de uso, o que ainda vaza e como reduzir."
+    "title": "Privacidade",
+    "description": "Dados observáveis por participante, modos de leitura e metadados residuais."
   },
   "homomorfica": {
     "slug": "criptografia-homomorfica",
-    "title": "Leitura com criptografia homomórfica",
-    "description": "Como uma única réplica responde sem conhecer a pergunta nem a resposta, quanto custa e quando vale a pena."
+    "title": "Leitura homomórfica",
+    "description": "Recuperação privada de informação com uma réplica: procedimento, custo e limitações."
   },
   "seguranca": {
     "slug": "seguranca",
-    "title": "Segurança e limites",
-    "description": "Modelo de ameaças, o que acontece quando cada parte é comprometida, ataques ensaiados e problemas em aberto."
+    "title": "Segurança",
+    "description": "Modelo de adversário, propriedades, ataques ensaiados e limitações conhecidas."
   },
   "desempenho": {
     "slug": "desempenho",
     "title": "Desempenho",
-    "description": "Latência, vazão, perdas, propagação, custo das provas e das leituras privadas, com método e ressalvas."
+    "description": "Método e resultados das medições de latência, vazão, propagação e provas."
   },
   "comecar": {
     "slug": "comecar",
-    "title": "Começar",
-    "description": "Compilar, subir uma rede completa na sua máquina, publicar um nome e resolvê-lo."
+    "title": "Instalação",
+    "description": "Compilação e execução de uma rede local completa."
   },
   "adotar": {
     "slug": "adotar",
-    "title": "Usar com o DNS que você já tem",
-    "description": "Ponte, configuração de Unbound, BIND, PowerDNS, Knot, dnsmasq e CoreDNS, e publicação a partir do servidor atual."
+    "title": "Integração com DNS",
+    "description": "Ponte para resolvedores, plugin para CoreDNS e sincronização de zonas."
   },
   "operar": {
     "slug": "operar",
-    "title": "Operar uma rede",
-    "description": "Fundar uma rede entre operadores que não confiam uns nos outros, governá-la, trocar chaves e recuperar zonas."
+    "title": "Operação de uma rede",
+    "description": "Cerimônia, fundação, governança, renovação de chaves e recuperação."
   },
   "comandos": {
     "slug": "comandos",
     "title": "Comandos",
-    "description": "Referência do programa ordns: comandos, opções e variáveis de ambiente."
+    "description": "Referência do programa ordns."
   },
   "perguntas": {
     "slug": "perguntas",
     "title": "Perguntas frequentes",
-    "description": "Respostas diretas, incluindo as incômodas."
+    "description": "Relação com o DNS, governança, privacidade e operação."
   },
   "situacao": {
     "slug": "situacao",
     "title": "Situação do projeto",
-    "description": "O que está pronto, o que foi testado, o que falta e em que ordem."
+    "description": "Implementação, testes, pendências e etapas previstas."
   },
   "glossario": {
     "slug": "glossario",
     "title": "Glossário",
-    "description": "Os termos usados neste site, em uma ou duas frases cada."
+    "description": "Termos usados na documentação."
   },
   "referencias": {
     "slug": "referencias",
     "title": "Referências",
-    "description": "Normas e artigos em que o ORDNS se apoia."
+    "description": "Normas e artigos citados."
   }
 }

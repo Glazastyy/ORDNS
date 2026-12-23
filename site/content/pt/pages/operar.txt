@@ -1,37 +1,35 @@
-Uma rede ORDNS séria é fundada por organizações que **não confiam umas nas outras**. Esta página mostra como, sem que ninguém veja os segredos alheios. Só arquivos terminados em `.public` circulam.
+Procedimento para fundar e administrar uma rede entre operadores independentes. Cada operador gera seus segredos localmente e distribui somente arquivos com extensão `.public`. O script `scripts/independent-network.sh` executa as etapas em uma única máquina, com provas de laboratório.
 
-O roteiro `scripts/independent-network.sh` executa tudo isto em uma máquina, com provas de laboratório. É a melhor forma de ver as etapas antes de repeti-las de verdade.
-
-# Quem deve participar
+# Comitês
 
 {table:comites}
 
-Os números são os do perfil de laboratório, em que a cerimônia de exemplo usa 3 de 4. Comitês maiores toleram mais falhas e custam latência.
+Os exemplos desta página usam limiar de 3 avaliadores em 4. Comitês maiores toleram mais falhas e aumentam a latência.
 
-# 1. Cada operador cria o seu nó
+# Criação dos nós
 
     ordns node-init evaluator meu-no.json --listen 0.0.0.0:7400 --advertise 192.0.2.1:7400
 
-Os papéis são `evaluator`, `validator`, `replica`, `relay` e `gateway`. O arquivo `meu-no.json` é secreto. O arquivo `meu-no.json.public` vai para os demais. Um relay precisa também do `.public` do gateway a que serve.
+Os papéis são `evaluator`, `validator`, `replica`, `relay` e `gateway`. O arquivo `meu-no.json` é secreto; `meu-no.json.public` é enviado aos demais operadores. A criação de um relay requer o arquivo `.public` do gateway correspondente.
 
-# 2. Os avaliadores geram a chave
+# Cerimônia de geração da chave
 
     ordns ceremony seat meu-assento --listen 0.0.0.0:7500 --advertise 192.0.2.1:7500
     ordns ceremony plan rede.plan a.public b.public c.public d.public --network-id minha-rede --threshold 3
     ordns ceremony run rede.plan meu-assento meu-no.json conjunto.json
 
-Todos montam o mesmo plano, com os participantes na mesma ordem, e **comparam o número do plano** por outro canal, como o telefone. Depois todos executam `run` ao mesmo tempo. Quem trapaceia é apontado pelo índice, e a cerimônia recomeça sem ele.
+Os participantes montam o plano com os arquivos na mesma ordem e comparam o identificador do plano por canal independente. O comando `run` deve ser executado simultaneamente por todos. Um participante que envie dados inconsistentes é identificado pelo índice, e a cerimônia precisa ser refeita sem ele.
 
-No fim, cada um tem a própria parcela dentro do arquivo do seu nó, e todos têm o mesmo conjunto público.
+Ao final, a parcela de cada avaliador está no arquivo de seu nó, e todos possuem o mesmo conjunto público.
 
-# 3. Governança e autoridades
+# Chaves de governança e autoridades
 
     ordns keygen governanca-1.key
     ordns registrar init autoridade.json --network-id minha-rede
 
-Cada membro da governança gera sua chave. Defina um limiar em que nenhum membro decida sozinho e em que a perda de uma chave não pare tudo, como 2 de 3 ou 5 de 8.
+Cada membro da governança gera a própria chave. O limiar deve impedir a decisão por um único membro e tolerar a perda de pelo menos uma chave, como 2 de 3 ou 5 de 8.
 
-# 4. Fundar
+# Fundação
 
     ordns found directory.json --network-id minha-rede \
       --evaluators conjunto.json \
@@ -40,72 +38,72 @@ Cada membro da governança gera sua chave. Defina um limiar em que nenhum membro
       --governance-key CHAVE_1 --governance-key CHAVE_2 --governance-key CHAVE_3 \
       --governance-threshold 2
 
-Repita `--node` para cada nó, com os avaliadores na ordem da cerimônia.
+A opção `--node` é repetida para cada nó, com os avaliadores na ordem da cerimônia.
 
-O resultado, `directory.json`, é público e é **onde a confiança começa**. Distribua-o por um meio que os usuários possam conferir.
+O arquivo `directory.json` é público e constitui a raiz de confiança dos clientes. Deve ser distribuído por canal que permita verificar sua autenticidade.
 
-# 5. Ligar
+# Execução
 
     ordns node meu-no.json
 
-Cada operador roda o seu. Quando houver validadores suficientes, a rede começa a finalizar alturas. `ordns status` mostra o andamento.
+A finalização de alturas começa quando há quórum de validadores. O comando `ordns status` exibe a situação dos nós.
 
-# Mudar a configuração
+# Alterações de configuração
 
-Toda mudança é uma proposta que precisa do limiar de assinaturas da governança em vigor:
+As alterações são propostas sujeitas ao limiar de assinaturas da governança em vigor:
 
     ordns governance migrate-scope example --key governanca-1.key
     ordns governance show proposal.json
     ordns governance sign proposal.json --key governanca-3.key
 
-Se faltam assinaturas, o primeiro comando grava `proposal.json`. O arquivo circula, cada um lê o que muda com `show` e assina. Quando o limiar é alcançado, a proposta é enviada.
+Quando as assinaturas são insuficientes, o primeiro comando grava `proposal.json`. Cada membro examina a proposta com `show` e a assina. Atingido o limiar, a proposta é enviada aos validadores.
 
 {table:governanca}
 
-# Renovar as parcelas dos avaliadores
+# Renovação das parcelas
 
     ordns ceremony plan renova.plan a2.public b2.public c2.public d2.public \
       --network-id minha-rede --threshold 3 --reshare conjunto.json
     ordns ceremony run renova.plan meu-assento-2 meu-no.json conjunto-2.json
     ordns governance set-evaluators conjunto-2.json --key governanca-1.key
 
-A chave continua a mesma, e nenhum registro precisa ser republicado. Quando a mudança entra em vigor, os avaliadores apagam as parcelas antigas. Faça isso periodicamente, e sempre que um operador sair ou houver suspeita de invasão.
+A chave global é mantida, e os registros não precisam ser republicados. Os avaliadores apagam as parcelas anteriores quando a alteração entra em vigor. A renovação deve ser periódica e também realizada na saída de um operador ou na suspeita de comprometimento.
 
-Vale lembrar que cópias de segurança do arquivo do nó guardam a parcela antiga. Se elas não forem apagadas, a renovação perde parte do sentido.
+Cópias de segurança do arquivo do nó contêm a parcela anterior e devem ser eliminadas.
 
-# Trocar a chave global
+# Substituição da chave global
 
-Uma cerimônia sem `--reshare` e com `--generation` maior cria outra chave. Todos os índices mudam, e cada titular precisa republicar com `ordns zone renew` durante a janela de transição. Reserve isso para o caso de vazamento.
+Uma cerimônia sem `--reshare`, com valor maior de `--generation`, gera nova chave global. Todos os índices mudam, e cada titular precisa executar `ordns zone renew` durante a transição. A operação destina-se ao comprometimento da chave.
 
-# Recuperar uma zona
+# Recuperação de zona
 
-O titular cria a zona já com uma chave de recuperação, que guarda fora de linha:
+A chave de recuperação é gerada na criação da zona e deve ser mantida fora de linha:
 
     ordns zone init zona.json empresa.example --recovery recuperacao.json
 
-Se a chave da zona for perdida ou roubada:
+Em caso de perda ou comprometimento da chave da zona:
 
     ordns zone recover recuperacao.json zona-nova.json
     ordns registrar recover zona-nova.json.request --out grant.json --registrar autoridade.json
     ordns zone install zona-nova.json grant.json
 
-A autoridade revoga a credencial antiga e emite a nova. O titular republica seus registros.
+A autoridade revoga a credencial anterior e emite a nova. O titular republica os registros.
 
-# Uma réplica, sem pedir licença
+# Inclusão de réplica
 
     ordns node-init replica replica.json --listen 0.0.0.0:7400 --advertise 198.51.100.4:7400
     ordns node replica.json
 
-A réplica anuncia a si mesma, baixa o estado, confere e passa a responder. Ela não precisa de autorização e não ganha nenhuma autoridade.
+A réplica anuncia-se à rede, baixa e verifica o estado e passa a responder consultas. Não é necessária autorização da governança.
 
-# Segredos em disco
+# Proteção dos arquivos
 
-Os arquivos secretos são criados com acesso só do dono. Com a variável `ORDNS_PASSPHRASE`, são cifrados com uma chave derivada da senha por Argon2id. Não há suporte a módulos de hardware.
+Os arquivos secretos são criados com permissão restrita ao proprietário. Com a variável `ORDNS_PASSPHRASE` definida, são cifrados com chave derivada da senha por Argon2id. Módulos de segurança em hardware não são suportados.
 
-# O que acompanhar
+# Monitoramento
 
-- a altura de cada nó, com `ordns status`, e a diferença entre eles;
-- o relógio: validadores e clientes toleram 10 segundos de diferença;
-- espaço em disco, sobretudo pelo registro de transações;
-- memória das réplicas que oferecem leitura homomórfica, limitada por `homomorphic_mib`;
-- o ritmo de recusas nos avaliadores, limitado por `rate_per_second`.
+- Altura de cada nó, por `ordns status`, e diferença entre os nós.
+- Sincronismo de relógio: a tolerância é de 10 segundos.
+- Espaço em disco, em especial o do registro de transações.
+- Memória das réplicas com leitura homomórfica, limitada por `homomorphic_mib`.
+- Taxa de recusas nos avaliadores, limitada por `rate_per_second`.

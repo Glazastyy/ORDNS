@@ -1,0 +1,102 @@
+Integration with existing DNS servers has two independent components: the bridge, for resolvers, and zone synchronization, for authoritative servers.
+
+    authoritative server                             resolver
+
+    BIND, NSD, Knot,                                 Unbound, BIND,
+    PowerDNS                                         PowerDNS, CoreDNS
+        │                                                ▲
+        │ zone transfer                                  │ DNS
+        ▼                                                │
+    ordns zone sync  ───▶  ORDNS network  ───▶  ordns bridge
+
+Scopes declared as migrated in the network manifest are forwarded to ORDNS. Other names follow the resolution path already configured.
+
+# Bridge
+
+The bridge keeps a verified replica of the state, makes only outgoing connections to the ORDNS network and answers DNS queries.
+
+    ordns bridge --listen 127.0.0.1:5300 --directory directory.json
+
+The `connect` command generates the resolver's configuration fragment, to be included in the existing configuration:
+
+    ordns connect unbound
+
+{table:servidores}
+
+# Bridge behaviour
+
+- Answers are verified against the signed state of the network.
+- Cached answers are invalidated when the corresponding record changes or is revoked.
+- Without a recent state, the bridge answers `SERVFAIL`.
+- Names in migrated scopes are not looked up in the conventional DNS.
+
+The operator of the bridge has access to the queries. Traffic between the bridge and the resolver is not authenticated; both must be on the same machine or on a trusted network. Listening on a non-local address requires the `--public` option. End users trust the resolver, as in the DNS; end-to-end verification requires the ORDNS client on the user's machine.
+
+# DNSSEC in migrated scopes
+
+The generated configuration declares the migrated scopes as unsigned. The bridge does not hold the DNSSEC keys of the parent zone, and a validating resolver would reject the answers without this exception.
+
+# Resolver caches
+
+Unbound and Knot Resolver are configured without a cache for the migrated scopes. BIND, PowerDNS Recursor and dnsmasq keep their own cache, so changes and revocations reach users only after the TTL expires. The bridge option `--max-ttl 30` limits this interval to 30 seconds.
+
+The options `--answers` and `--names` limit the memory used by the bridge. Statistics and the list of scopes are available over DNS:
+
+    dig @127.0.0.1 -p 5300 CH TXT stats.ordns.
+    dig @127.0.0.1 -p 5300 CH TXT scopes.ordns.
+
+# CoreDNS plugin
+
+The plugin obtains the list of migrated scopes from the bridge and follows its changes.
+
+    .:53 {
+        ordns 127.0.0.1:5300
+        forward . 1.1.1.1
+        cache
+    }
+
+Until it has obtained the list, the plugin answers `SERVFAIL` to all queries, to avoid forwarding migrated names to the conventional DNS.
+
+# Zone synchronization
+
+The `zone sync` command takes the place of a secondary server: it obtains the zone by transfer and publishes the differences in ORDNS. The zone is still edited on the current server.
+
+    ordns zone init company.json company.example
+    ordns zone sync company.json --from 192.0.2.53:53 --tsig key.txt --dry-run
+    ordns zone sync company.json --from 192.0.2.53:53 --tsig key.txt --every 300 --notify 0.0.0.0:5353
+
+The credential must be installed after the first command, as described in [Installation](page:comecar#creating-a-zone).
+
+Corresponding BIND configuration:
+
+    key xfer { algorithm hmac-sha256; secret "..."; };
+    zone "company.example" {
+        type primary;
+        file "company.zone";
+        allow-transfer { key xfer; };
+        also-notify { 198.51.100.7 port 5353; };
+    };
+
+The file `key.txt` contains `hmac-sha256:xfer:` followed by the same secret.
+
+# Synchronization restrictions
+
+- Records outside profile 0.1, such as SRV, CAA and wildcards, are listed and stop the publication, since the corresponding names would come to be denied. The `--partial` option publishes the others.
+- A reduction of the number of names by more than half stops the synchronization. The `--allow-shrink` option authorizes it.
+- Without TSIG, whoever controls the network path to the server can alter the published zone.
+- Keeping the zone in the public DNS exposes the catalogue.
+
+# Public delegation
+
+The administrator of the parent zone can delegate a scope to public bridges with NS records, which permits resolution by any resolver without specific configuration:
+
+    ordns bridge --public --ns ns1.example --ns ns2.example
+
+In this arrangement the bridge is an authoritative server, which the user must trust, and the delegation cannot be signed with DNSSEC.
+
+# Recommended evaluation procedure
+
+1. Run the local network and the integration test on a test machine.
+2. Synchronize a non-critical zone with `--dry-run` and examine the incompatible records.
+3. Connect the bridge to a test resolver.
+4. Stop the bridge and observe the behaviour of the clients.

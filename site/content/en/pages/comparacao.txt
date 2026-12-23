@@ -1,0 +1,59 @@
+# Comparison table
+
+{table:comparacao}
+
+The value "partial" indicates protection that depends on configuration or is limited to some observers.
+
+# DNSSEC
+
+Authenticates records by signatures verified from the root. It is standardized and widely implemented. The contents remain in the clear for the server operator.
+
+For denial of existence, NSEC identifies the neighbouring names and permits walking the zone; NSEC3 replaces names with hashes subject to dictionary attack. Signing denials online prevents enumeration, at the cost of keeping a signing key on every exposed server. In ORDNS a denial is proven against the signed state and requires no key at the replica.
+
+# NSEC5
+
+A proposal by Goldberg et al. (NDSS 2015) that uses a verifiable pseudorandom function to prevent enumeration. The authors prove that, under integrity requirements against dishonest servers, the server needs a secret key in order to answer. In NSEC5 this key is held by every server of the zone, which still has access to the contents. In ORDNS there is one key for all zones, shared among the evaluators.
+
+# DoT, DoH and DoQ
+
+Encrypt the segment between client and resolver, protecting it from observers in the local network and at the access provider. The resolver receives the query in the clear. They are compatible with ORDNS: a client can use DoH to reach a resolver connected to the bridge.
+
+# Oblivious DoH
+
+RFC 9230 introduces an intermediary that knows the client's address and has no access to the query. The target resolver reads the query without knowing its origin. The oblivious mode of ORDNS adopts the same separation, with oblivious HTTP (RFC 9458); the replica receives an index in place of the name.
+
+# Query minimization
+
+Defined in RFC 9156, it reduces the information sent to root and top-level domain servers. The authoritative server of the zone receives the complete query.
+
+# GNU Name System
+
+GNS (RFC 9498) is the specified system with the closest objective. Records are encrypted and kept in a distributed hash table, and a lookup does not reveal the name to the storage nodes.
+
+A GNS zone is identified by a public key, and resolution starts from roots defined locally by the user, who may adopt a configuration shipped with the program. ORDNS uses the existing hierarchy. Whoever knows the public key of a GNS zone can test names against the blocks available to them; in ORDNS the test requires the evaluators. ORDNS replicas hold the full state and prove absence, a function the distributed table does not provide.
+
+GNS dispenses with committees, zero-knowledge proofs and registration authorities, with a far lower publication cost.
+
+# Namecoin, ENS and Handshake
+
+Register names on a blockchain, under the exclusive control of the key holder. Loss of the key generally implies loss of the name. Data kept on chain is public and permanent; in some of these systems, records and subnames may be kept off chain.
+
+# Running a recursive resolver
+
+Removes the third-party resolver. Queries leave from the user's address towards the authoritative servers, which receive both the address and the name.
+
+# VPN and Tor
+
+Hide the user's address for any protocol. Tor offers stronger anonymity than the oblivious mode of ORDNS. Both act on the transport and have no effect on the storage of zones.
+
+# Split-horizon DNS
+
+Keeping separate internal and external zones serves names used only within the organization's network and dispenses with the mechanisms described here. ORDNS applies to names that must be resolved from outside and whose list should not be handed to the hosting provider.
+
+# Disadvantages of ORDNS
+
+- It has no production use, in contrast with every other system mentioned except NSEC5.
+- The first resolution of a name is slower than in the DNS.
+- Publication requires a zero-knowledge proof, which is expensive to generate.
+- Only five record types are accepted.
+- Operation involves evaluators, validators, replicas and governance, in addition to optional relays.

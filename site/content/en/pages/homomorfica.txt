@@ -1,0 +1,54 @@
+The homomorphic mode lets a single replica answer a lookup without knowing the requested index or the returned object. The technique is computational private information retrieval (PIR).
+
+# Rationale
+
+In the direct mode, the replica observes the index and can count its repetitions or confirm a suspicion about a name. The mode with two replicas removes this observation under the assumption that they do not collude, which may fail when they have the same operator, the same hosting provider or are subject to the same court order. The homomorphic mode dispenses with the assumption.
+
+# Procedure
+
+1. The database is divided into buckets, each corresponding to a subtree of the authenticated map (128 buckets for one thousand objects, 2048 for one hundred thousand). The bucket is determined by the leading bits of the index.
+2. The client generates a new homomorphic key for each read, so that distinct lookups cannot be associated.
+3. The client encrypts the position of the bucket in compressed form. The replica expands it into an encrypted selection vector, with the SealPIR technique.
+4. The replica multiplies each bucket by the corresponding element of the vector and adds the results. The element is an encryption of 1 at the requested position and of 0 at the others, so the sum is an encryption of the requested bucket.
+5. The client decrypts the bucket and recomputes the root of the tree, which must match that of the checkpoint.
+
+The scheme is BFV, with polynomials of degree 4096 and a modulus of approximately 109 bits, parameters associated with 128 bits of security by the HomomorphicEncryption.org standard.
+
+# Integrity
+
+Homomorphic encryption does not assure that the replica performed the computation correctly. In ORDNS that assurance comes from step 5: as the bucket is part of an authenticated tree, an incorrect result produces a different root. The same check proves the absence of a name.
+
+# Information obtained by the replica
+
+The replica observes that a read took place, its time and, when no relay is used, the client's address. The bucket, the object and the existence of the name remain hidden.
+
+# Cost
+
+{table:pir}
+
+Measured on a 4-core machine, without network latency. The homomorphic mode uses up to 4 cores per read.
+
+Processing grows linearly with the database. A server that skipped part of the data would know that the requested position is not in it. Schemes with preprocessing that reduce the cost per lookup exist and are not implemented in this version.
+
+# Limitations
+
+- The database prepared for the computation takes about seven times the size of the data. The default limit per replica is 1 GiB (parameter `homomorphic_mib`); 100 thousand objects require 1.2 GB. Above the limit, the replica refuses the lookup.
+- On refusal, the client returns an error and does not repeat the lookup in the direct mode.
+- A malicious replica can corrupt the answer for certain buckets only and observe whether the client repeats the lookup. The corruption is detected, but the repetition gives partial information about the position.
+- The library that implements BFV (`fhe`, open source) has not been audited.
+
+# Choice of read mode
+
+With 100 thousand objects, a 4-core replica performs less than one homomorphic read per second. The mode suits clients with few lookups and a requirement to hide them from every server.
+
+For resolvers the [bridge](page:adotar), whose reads are local, is recommended. When two replicas can be assumed not to collude, `--private=two-server` reduces the processing time per replica by a factor of about 150 for that database. The direct mode serves the cases in which verifying the answer is sufficient.
+
+# Usage
+
+    ordns resolve www.company.example A --private
+    ordns resolve www.company.example A --private --oblivious
+    ordns stub --listen 127.0.0.1:5353 --private
+
+Local measurement of the cost:
+
+    cargo run --release -p ordns-eval -- private-reads

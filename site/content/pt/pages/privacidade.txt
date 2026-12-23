@@ -1,75 +1,78 @@
-Privacidade não é uma chave de liga e desliga. Esta página diz o que cada participante aprende, em cada modo, e o que continua vazando mesmo quando tudo funciona.
+# Dados ocultos da infraestrutura
 
-# O que nunca é revelado à infraestrutura
+Em todos os modos de uso, réplicas, validadores e avaliadores não têm acesso a:
 
-Em qualquer modo de uso, réplicas, validadores e avaliadores não recebem:
+- nome e tipo de registro consultados;
+- conteúdo dos registros;
+- zona, titular e autoridade emissora;
+- relação entre objetos da mesma zona, ressalvada a [correlação temporal](page:privacidade#publicacao).
 
-- o nome consultado ou publicado;
-- o tipo de registro pedido;
-- o conteúdo do registro;
-- a zona, o titular e a autoridade que emitiu a credencial;
-- a informação de que dois objetos são da mesma zona.
-
-# O que cada um vê
+# Dados observáveis por participante
 
 {table:visao}
 
-# Os modos de leitura
+# Modos de leitura
 
 {table:modos}
 
-As opções se combinam. O mais discreto é `--oblivious --private`.
+As opções `--oblivious` e `--private` podem ser combinadas.
 
-**Direto.** O cliente fala com a réplica. Ela vê seu endereço e um índice opaco. Não sabe que nome é, mas sabe que o mesmo endereço pediu o mesmo índice três vezes hoje. Se ela **já suspeita** de um nome, pode consultar os avaliadores, descobrir o índice dele e verificar se é o que você pediu.
+## Direto
 
-Esse último ponto merece atenção. O índice opaco protege bem o catálogo, e protege só em parte a consulta. Quem quer esconder o que consulta de uma réplica curiosa deve usar um dos modos abaixo.
+A réplica recebe o endereço do cliente e o índice. Pode contar repetições do mesmo índice e associá-las ao endereço. Se suspeitar de um nome, pode calcular o índice correspondente com auxílio dos avaliadores e confirmar a consulta. Quando a réplica é um adversário considerado, deve ser usado um dos modos seguintes.
 
-**Oblíquo.** Com `--oblivious`, as mensagens passam por um relay e um gateway. O relay vê seu endereço e um pacote cifrado. O gateway vê o conteúdo e não sabe de quem veio. Vale enquanto os dois não conspirarem.
+## Oblíquo
 
-**Privado com dois servidores.** Com `--private=two-server`, duas réplicas recebem perguntas que, isoladas, são ruído. Nenhuma descobre qual objeto foi lido, a menos que as duas se juntem.
+As mensagens passam por um relay, que conhece o endereço do cliente, e por um gateway, que conhece o conteúdo. A proteção pressupõe que os dois não colaborem.
 
-**Privado homomórfico.** Com `--private`, basta uma réplica, e ela não descobre nem se combinada com todas as outras. Custa cerca de 1 MB por leitura e bastante processamento. Veja a [página dedicada](page:homomorfica).
+## Privado com duas réplicas
 
-**Réplica local.** Quem mantém uma réplica própria, ou usa a [ponte](page:adotar), lê da própria máquina. Nenhuma leitura sai dali. Os avaliadores veem apenas pontos cegos, na primeira vez que cada nome aparece.
+Cada réplica recebe um vetor que, isoladamente, é aleatório. O objeto consultado fica oculto enquanto as duas não colaborarem.
 
-# Quem publica
+## Privado homomórfico
 
-Publicar revela menos do que parece e mais do que se gostaria.
+A réplica processa uma consulta cifrada. A proteção se mantém mesmo que todas as réplicas colaborem. Cada leitura transfere entre 0,7 e 1,5 MB, conforme o tamanho da base; ver [Leitura homomórfica](page:homomorfica).
 
-A credencial, a zona e o dono ficam escondidos na prova. Mas o **momento** fica registrado. No nosso ensaio, quando várias zonas publicam seus nomes de uma vez, a proximidade entre os horários foi suficiente para dizer, sem errar, quais objetos eram da mesma zona. Com atrasos aleatórios comparáveis ao intervalo entre as publicações dos outros, a vantagem do observador caiu a algo indistinguível do acaso.
+## Réplica local
 
-Por isso existem:
+A leitura é feita no próprio equipamento, por réplica própria ou pela [ponte](page:adotar). Os avaliadores recebem um ponto cegado na primeira resolução de cada nome.
 
-- `--max-delay`, que atrasa cada envio por um tempo aleatório;
-- a janela do gateway, que junta envios de várias pessoas e os solta embaralhados;
-- `ordns cover --submissions`, que emite publicações falsas em momentos aleatórios.
+# Publicação
 
-Em uma rede com poucos usuários, tudo isso ajuda pouco. Não há multidão em que se esconder.
+A credencial e a zona permanecem ocultas pela prova. O instante de envio é observável. Em ensaio com várias zonas que publicaram seus nomes em sequência, a proximidade temporal permitiu agrupar corretamente todos os objetos por zona. Com atraso aleatório de até 40 segundos, comparável ao intervalo entre publicações de terceiros, o resultado do observador foi equivalente ao acaso.
 
-# O que ainda vaza
+As medidas disponíveis são:
 
-- **Quantidade.** Quantos objetos existem, no total.
-- **Histórico de um índice.** Atualizações do mesmo objeto são ligadas entre si. Um registro que muda todo dia às 9 horas chama a atenção, mesmo sem nome.
-- **Tamanho,** em três classes.
-- **Prazo,** arredondado para a hora.
-- **Volume e horário** do tráfego, para quem observa a rede. As respostas do modo oblíquo são completadas até um tamanho comum: no ensaio, um relay não conseguiu distinguir nome existente de inexistente melhor que o acaso.
-- **Tempo até o recibo,** para quem observa quem publica.
+- `--max-delay`, que aplica atraso aleatório a cada envio;
+- a janela do gateway, que agrupa envios de clientes distintos e altera sua ordem;
+- `ordns cover --submissions`, que envia publicações de cobertura em instantes aleatórios.
 
-# O que não depende do ORDNS
+A eficácia dessas medidas depende do volume de publicações de terceiros e é reduzida em redes pequenas.
 
-- **Certificados TLS** de autoridades públicas aparecem em registros públicos com o nome.
-- **O endereço IP** que a resposta contém. Depois de resolver, você se conecta a ele, e quem vê a rede vê a conexão. O nome também aparece no início do TLS, quando não se usa ECH.
-- **A mesma zona no DNS tradicional.** Publicá-la nos dois lugares anula o sigilo do catálogo.
-- **Links, e-mails, repositórios e documentos** que citem o nome.
+# Metadados residuais
 
-# E a ponte?
+- Número total de objetos.
+- Sequência de atualizações de cada índice, com os respectivos instantes.
+- Classe de tamanho (três valores).
+- Prazo de expiração, com resolução de uma hora.
+- Volume e horário do tráfego, para observadores da rede. As respostas do modo oblíquo são preenchidas até tamanho uniforme; em ensaio, o observador no relay não distinguiu nomes existentes de inexistentes (AUC de 0,52).
+- Tempo até o recibo de publicação, para observadores do publicador.
 
-A ponte fala DNS comum com os resolvedores e computadores da rede. Quem a opera **vê as perguntas**, como todo operador de resolvedor. O que ela preserva é a outra metade: os operadores do ORDNS não ficam sabendo do que aquela rede consulta.
+# Exposição por outros meios
 
-# Anonimato
+- Certificados TLS emitidos por autoridades públicas são registrados em logs de transparência com os nomes que contêm.
+- A conexão ao endereço obtido é visível na rede. O nome também consta da mensagem inicial do TLS quando não se usa ECH.
+- A publicação da mesma zona no DNS convencional expõe o catálogo.
+- Links, mensagens e repositórios podem citar os nomes.
 
-O ORDNS não promete anonimato contra quem observa a rede inteira. Um adversário assim compara horários de entrada e de saída e liga as pontas. Isso vale também para redes de anonimato de baixa latência.
+# Uso da ponte
 
-# Dados neste site
+A ponte recebe consultas DNS em claro, e seu operador tem a mesma visibilidade do operador de um resolvedor recursivo. Os demais participantes do ORDNS não observam as consultas da rede atendida, salvo o ponto cegado enviado aos avaliadores na primeira resolução de cada nome.
 
-Este site é feito de arquivos estáticos. Não tem JavaScript, cookies, contadores, fontes externas nem formulários, e não carrega nada de terceiros. Ele é servido pela Cloudflare, que, como todo servidor, vê o endereço de quem acessa e a página pedida.
+# Adversário global
+
+Um observador de toda a rede pode correlacionar horários e volumes na entrada e na saída do relay. O sistema não oferece proteção contra esse adversário, limitação comum às redes de anonimato de baixa latência.
+
+# Este site
+
+O site é composto de páginas HTML sem JavaScript, cookies ou recursos de terceiros. O serviço é prestado pela Cloudflare, que tem acesso ao endereço de rede do visitante e à página solicitada.

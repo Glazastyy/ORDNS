@@ -1,66 +1,49 @@
-Esta página reúne situações em que o ORDNS pode ser útil e, com a mesma atenção, situações em que não é. Ela descreve o que o **desenho** permite. O projeto ainda é experimental: leia como um mapa de possibilidades, não como recomendação de uso imediato.
+As aplicações abaixo decorrem do projeto do sistema. A versão 0.1 é experimental e não deve proteger informação sensível; ver [Situação do projeto](page:situacao).
 
-# Para organizações com zonas sensíveis
+# Hospedagem de zonas com nomes sensíveis
 
-**Empresas com infraestrutura exposta.** Toda empresa de certo porte tem centenas de subdomínios, e parte deles não deveria estar em nenhuma lista. Com o ORDNS, contratar um provedor para hospedar os nomes deixa de significar entregar a ele, e a quem o invadir, o inventário completo.
+Aplica-se a organizações cujos nomes de host revelam infraestrutura interna, clientes ou projetos. Um provedor de software que atribui a cada cliente um subdomínio (`cliente.servico.example`) tem na zona a sua carteira de clientes. Com o ORDNS, o provedor de hospedagem armazena objetos cifrados e não consegue identificar quais pertencem à zona.
 
-**Provedores de software com um subdomínio por cliente.** Em serviços do tipo `cliente.servico.example`, a zona é a carteira de clientes. Um concorrente com a zona em mãos sabe quem abordar.
+A proteção cobre o armazenamento e a consulta de nomes. O nome ainda pode ser divulgado por outros meios, dos quais o mais frequente é a emissão de certificado TLS por autoridade pública, que registra o nome nos logs de transparência de certificados. Certificados curinga ou emitidos por autoridade interna evitam esse registro. A publicação simultânea da zona no DNS convencional anula a confidencialidade do catálogo.
 
-**Projetos ainda não anunciados.** Lançamentos, fusões e parcerias costumam ganhar um subdomínio semanas antes do anúncio. O ORDNS evita que a existência dele vaze pelo armazenamento.
+# Provedores de DNS
 
-**Hospitais, órgãos de proteção e canais de denúncia.** Há serviços cuja existência, ou cuja relação com certa instituição, já é uma informação delicada.
+O operador de uma réplica não tem acesso às zonas em claro. Um incidente em seus sistemas expõe textos cifrados, tamanhos, prazos e histórico de atualização por índice.
 
-Em todos esses casos há uma ressalva importante: o nome pode vazar por **outro** caminho. Certificados TLS emitidos por autoridades públicas aparecem em registros públicos de transparência, com o nome dentro. Se `fusao-acme.empresa.example` tiver um certificado desses, o ORDNS não o esconde. Certificados curinga ou uma autoridade interna evitam isso. O mesmo vale para links, e-mails, cabeçalhos e para a mesma zona publicada em paralelo no DNS tradicional.
+Como as respostas são verificadas pelo cliente, réplicas de terceiros podem ser usadas sem que se confie na integridade do operador. A seleção passa a depender de capacidade e localização.
 
-# Para quem hospeda DNS
+# Clientes
 
-**Reduzir o que se pode perder.** Um operador que não tem os dados às claras não pode vazá-los, vendê-los sem querer nem ser obrigado a entregá-los. O que ele não sabe deixa de ser um passivo.
+O cliente detecta alteração de registros e negação falsa de existência, independentemente de quem opera a réplica ou o resolvedor local. O bloqueio de um domínio por resposta `NXDOMAIN` forjada é rejeitado; a recusa de resposta leva à tentativa em outra réplica.
 
-**Aceitar réplicas de terceiros.** Como a réplica não lê o que guarda e não consegue mentir sem ser notada, dá para usar máquinas de parceiros, universidades, voluntários ou provedores concorrentes. A escolha passa a ser por capacidade e localização, e não por confiança.
+Os modos de leitura privada ocultam da réplica o índice consultado, e o modo oblíquo oculta o endereço de rede do cliente. Os níveis de proteção e seus custos estão em [Privacidade](page:privacidade).
 
-**Distribuir geograficamente sem espalhar a zona.** Pôr cópias em muitas jurisdições melhora a disponibilidade. No DNS tradicional, cada cópia é mais um lugar em que a zona pode ser lida.
+# Resistência a bloqueio seletivo
 
-# Para quem consulta
+Avaliadores não identificam o nome sobre o qual operam e, por isso, não podem recusar um nome específico. Réplicas podem recusar um índice, desde que alguém o calcule a partir do nome; o bloqueio de uma zona inteira exige conhecer e calcular cada nome. A autoridade de registro conserva a capacidade de revogar a zona.
 
-**Conferir em vez de confiar.** O cliente ORDNS verifica a assinatura do estado, a posição do registro dentro dele, a autoria e a validade. Um resolvedor ou uma réplica que altere a resposta é descoberto na própria máquina do usuário.
+# Auditoria e recuperação
 
-**Pesquisar sem deixar rastro na réplica.** Jornalistas, advogados, pesquisadores de segurança e pessoas sob vigilância têm motivo para não querer que alguém registre que nomes consultam. Há três níveis: esconder o endereço, esconder o objeto lido de réplicas que não conspiram e esconder o objeto lido de qualquer réplica. Veja [Privacidade](page:privacidade).
+As alterações são incluídas em um histórico somente de acréscimo, com provas de consistência semelhantes às da transparência de certificados. Uma zona sequestrada pode ser revogada pela autoridade de registro e reemitida ao titular mediante chave de recuperação mantida fora de linha.
 
-**Saber que "não existe" é verdade.** Censura por DNS costuma ser feita respondendo que o nome não existe. No ORDNS essa resposta exige uma prova contra o estado assinado. Uma réplica pode se recusar a responder, mas não pode fingir a ausência. O cliente procura outra.
+# Redes de consórcio
 
-# Para operadores de rede e registros
+Uma rede ORDNS pode ser fundada por um grupo restrito, como instituições de um setor, universidades ou órgãos públicos. Cada membro publica suas zonas e mantém réplica integral, sem acesso aos nomes dos demais. Os avaliadores e validadores são distribuídos entre os membros.
 
-**Resistência à censura seletiva.** Os avaliadores não veem que nome estão ajudando a calcular, então não conseguem recusar um nome específico. As réplicas veem um índice opaco, e não conseguem procurar "tudo o que é da zona tal". Bloquear um alvo exige descobrir e bloquear índice por índice. Isso não protege contra a autoridade de registro, que pode revogar uma zona, nem contra quem bloqueia a rede inteira.
+Esse cenário é o mais compatível com as [limitações de desempenho](page:desempenho) da versão atual, dado que o número de nomes é limitado e as alterações são pouco frequentes.
 
-**Uma trilha que pode ser auditada.** Cada mudança entra em um histórico só de acréscimo, com provas de consistência. É possível demonstrar que o histórico não foi reescrito, sem que o histórico revele nomes.
+# Pesquisa
 
-**Recuperação de domínios roubados.** Como as autoridades de registro continuam existindo, uma zona sequestrada pode ser revogada e devolvida ao dono, com uma chave de recuperação guardada fora de linha.
+A implementação reúne função pseudoaleatória oblíqua com limiar, geração distribuída de chaves, provas de conhecimento zero sobre máquina virtual, consenso bizantino, árvores de Merkle esparsas, HTTP oblíquo e recuperação privada de informação. Uma rede completa pode ser executada em um único computador. O repositório contém vetores de teste, os programas de medição e os ensaios de ataque.
 
-# Para redes fechadas
+# Casos não atendidos
 
-O ORDNS não precisa ser global para ser útil. Uma rede pode ser fundada por um grupo: bancos de um consórcio, universidades, órgãos de governo, empresas de um setor. Cada membro publica seus nomes, todos hospedam cópias de tudo e ninguém enxerga o inventário dos outros. Os avaliadores e validadores ficam distribuídos entre os membros, e nenhum deles manda sozinho.
-
-Talvez este seja o uso mais realista a curto prazo: o número de nomes é limitado, os operadores são conhecidos e as mudanças são pouco frequentes, exatamente as condições em que as [limitações atuais](page:desempenho) menos incomodam.
-
-# Para pesquisa e ensino
-
-O projeto junta em um programa que roda várias técnicas que normalmente se estudam em separado: função pseudoaleatória oblíqua com limiar, geração distribuída de chaves, provas de conhecimento zero sobre uma máquina virtual, consenso bizantino, árvores de Merkle esparsas, HTTP oblíquo, recuperação privada de informação e criptografia homomórfica. É possível subir uma rede inteira em um notebook e observar cada peça.
-
-Há também medições com método descrito, vetores de teste e uma lista de ataques ensaiados. Servem de ponto de partida para quem quiser criticar, melhorar ou refutar o desenho.
-
-# Quando não usar
-
-**Quando a zona não tem nada a esconder.** Um site com `www` e `mail` ganha pouco. O DNS com DNSSEC é mais simples, mais rápido e muito mais maduro.
-
-**Quando os registros mudam a cada poucos segundos.** Balanceamento por DNS, descoberta de serviços em contêineres e nomes dinâmicos não combinam com provas que levam minutos nem com um estado que avança a cada 5 segundos.
-
-**Quando você precisa de tipos que ainda não existem aqui.** O perfil atual aceita A, AAAA, CNAME, MX e TXT, em nomes de host. Não há SRV, CAA, HTTPS, curingas, delegação de subzonas nem nomes com sublinhado, como os usados por DKIM e DMARC.
-
-**Quando o que se quer é anonimato completo.** Quem observa a rede inteira ainda correlaciona horários e volumes. Para isso existem ferramentas próprias, como o Tor, que podem ser combinadas com o ORDNS.
-
-**Quando se quer escapar da autoridade de registro.** O ORDNS mantém, de propósito, o poder de quem administra o domínio de topo.
-
-**Hoje, em produção.** O sistema não foi auditado.
+- Zonas sem nomes sensíveis. DNSSEC oferece autenticação com menor custo e implementação madura.
+- Registros alterados em intervalos de segundos ou minutos, como balanceamento por DNS e descoberta de serviços. A geração de provas impede esse uso.
+- Zonas que dependem de SRV, CAA, HTTPS, curingas, delegação de subzonas ou nomes com sublinhado (DKIM, DMARC). O perfil 0.1 não os inclui.
+- Anonimato contra adversário que observa toda a rede. O Tor é mais adequado e pode ser usado em conjunto.
+- Independência em relação à autoridade de registro.
+- Uso em produção, até que haja auditoria.
 
 # Resumo
 

@@ -1,49 +1,48 @@
-Retrato honesto do projeto. Versão 0.1, experimental.
+Versão 0.1, experimental.
 
-# O que está pronto
+# Implementação
 
 {table:pronto}
 
-# O que foi testado, e como
+# Testes realizados
 
-- **De ponta a ponta com provas reais.** Publicar, finalizar, resolver, provar uma ausência, revogar e receber `REVOKED`. A revogação foi feita em uma segunda execução, sobre a mesma rede reaberta do disco.
-- **Com servidores de terceiros.** Unbound, BIND, PowerDNS, Knot, dnsmasq e CoreDNS, com o programa verdadeiro de cada um. O trecho para systemd-resolved é gerado, mas não foi testado.
-- **Transferências grandes.** Uma zona de 100 mil nomes lida do BIND e do NSD, sem publicá-la.
-- **Rede sem confiança mútua.** Cerimônia distribuída, fundação, renovação de parcelas e recuperação de zona.
-- **Ataques.** A lista está em [Segurança e limites](page:seguranca#ataques-ensaiados).
-- **Vetores da RFC 9497,** para a função pseudoaleatória.
+- Ciclo completo com provas reais: publicação, finalização, resolução, prova de ausência e revogação. A revogação foi executada em segunda sessão, sobre a rede restaurada do disco.
+- Integração com Unbound, BIND, PowerDNS Recursor, Knot Resolver, dnsmasq e CoreDNS. A configuração para systemd-resolved é gerada, mas não foi testada.
+- Leitura por transferência de uma zona de 100 mil nomes a partir de BIND e NSD, sem publicação.
+- Rede entre operadores independentes: cerimônia distribuída, fundação, renovação de parcelas e recuperação de zona.
+- Ataques relacionados em [Segurança](page:seguranca#ataques-ensaiados).
+- Vetores de teste da RFC 9497.
 
-Tudo isso em uma máquina só, com rede local ou emulada.
+Todos os testes foram executados em uma única máquina, com rede local ou emulada.
 
-# O que não está pronto
+# Pendências
 
-- Auditoria externa: nenhuma.
-- Demonstrações formais: pendentes para a função com limiar e para a relação provada.
-- Uso real: nenhum. Não há rede pública.
-- Provas rápidas: publicar leva mais de uma hora em 4 núcleos. Placa gráfica não foi testada.
-- Tipos além de A, AAAA, CNAME, MX e TXT.
-- Módulos de hardware para chaves.
-- Interface gráfica, aplicativo ou extensão de navegador.
-- Abertura do código ao público.
+- Auditoria externa.
+- Demonstração formal da função com limiar e da relação provada.
+- Operação em rede real.
+- Redução do tempo de geração de provas, inclusive com GPU.
+- Tipos de registro além de A, AAAA, CNAME, MX e TXT.
+- Suporte a módulos de segurança em hardware.
+- Cliente nativo para navegadores e dispositivos móveis.
+- Publicação do código-fonte.
 
-# O caminho provável
+# Etapas previstas
 
-A ordem importa mais que as datas, e por isso não há datas.
+As etapas estão em ordem de execução, sem datas definidas.
 
-1. **Piloto pequeno em servidores de verdade,** em lugares diferentes, com provas reais. Mostra o que a rede emulada esconde.
-2. **Provas mais rápidas.** Placa gráfica primeiro; depois, reduzir o que é provado e tratar a corrida com as revogações.
-3. **Revisão externa** da especificação, antes de qualquer promessa.
-4. **Abertura do código,** se ainda não tiver ocorrido, com os vetores de teste, para permitir outras implementações.
-5. **Mais tipos de registro,** começando por SRV, CAA e nomes com sublinhado, necessários para correio e certificados.
-6. **Auditoria do código.**
-7. **Só então** discutir uso em produção.
+1. Piloto em servidores geograficamente distribuídos, com provas reais.
+2. Geração de provas em GPU, redução da relação provada e tratamento da concorrência entre provas e revogações.
+3. Revisão externa da especificação.
+4. Publicação do código-fonte e dos vetores de teste.
+5. Inclusão de SRV, CAA e nomes com sublinhado.
+6. Auditoria do código.
 
-# O que faria o projeto mudar de rumo
+O uso em produção será avaliado após a última etapa.
 
-- Uma falha na construção com limiar que não possa ser corrigida.
-- A conclusão de que provas não ficam rápidas o bastante para o uso cotidiano. O sistema ainda serviria para zonas que mudam pouco.
-- A falta de organizações independentes dispostas a operar os comitês. Sem elas, a matemática não ajuda.
+# Condições de revisão do projeto
 
-# Contribuir
+O projeto será revisto caso se encontre falha não corrigível na construção com limiar ou caso o tempo de geração de provas não possa ser reduzido a valores compatíveis com o uso cotidiano. Neste último caso o sistema ficaria restrito a zonas de alteração pouco frequente. A viabilidade também depende da adesão de organizações independentes para compor os comitês.
 
-As contribuições mais úteis agora não são código: são críticas ao modelo de ameaças, tentativas de quebrar a construção com limiar, análise dos metadados que vazam e relatos de quem opera DNS sobre o que tornaria isto inviável na prática.
+# Contribuições
+
+São de interesse imediato a análise crítica do modelo de adversário e da construção com limiar, a análise dos metadados expostos e a avaliação de administradores de DNS sobre os requisitos de operação.

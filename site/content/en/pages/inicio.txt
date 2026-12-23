@@ -1,0 +1,38 @@
+ORDNS (Oblivious Replicated Domain Name System) is a domain name system whose servers store encrypted records, indexed by 256-bit values from which the corresponding name cannot be obtained. The client verifies every answer against a state signed by a committee of validators.
+
+The DNS name hierarchy is preserved, and so are the registration authorities. The holder of `company.com` in the DNS is the holder of `company.com` in ORDNS.
+
+Current version: 0.1, experimental. The code has not been externally audited and no public network is in operation. [Project status](page:situacao) lists what is implemented, what has been tested and what is pending.
+
+# Scope
+
+In the DNS, the operator of an authoritative server has access to the full contents of the zones it hosts. DNS over TLS and DNS over HTTPS encrypt the transport to the resolver and leave this condition unchanged; DNSSEC authenticates the records, which remain readable. ORDNS addresses storage and lookup: a zone can be replicated by operators who have no trust relationship with its holder.
+
+# Mechanism
+
+1. The name is converted into an index and a read key by a threshold oblivious pseudorandom function. The function key is shared among seven evaluators, four of which must respond. Evaluators receive the name blinded by a random factor.
+2. The holder encrypts the record under a key derived from the read key and generates a zero-knowledge proof of possession of a valid credential for the name.
+3. Validators verify the proof, order the changes by Byzantine consensus and sign a checkpoint of the state every 5 seconds.
+4. Replicas distribute the state and answer lookups by index, with a Merkle proof of presence or absence.
+5. The client verifies the checkpoint, the Merkle path, the holder's signature and the credential before returning the result to the application.
+
+# Properties
+
+- Possession of a replica does not permit enumeration of the stored names or a local dictionary test. Each guess requires responses from four evaluators, subject to rate limits.
+- Tampered answers are rejected by the client, including a false denial of an existing name.
+- A read can hide from the replica which object was requested, by [private information retrieval](page:homomorfica) with one replica (homomorphic encryption) or with two.
+- Existing resolvers reach ORDNS through a [DNS bridge](page:adotar), tested with Unbound, BIND, PowerDNS, Knot Resolver, dnsmasq and CoreDNS.
+
+# Restrictions of version 0.1
+
+- Generating the proof for one publication takes about 1 h 36 min on 4 processor cores, without a GPU.
+- The accepted types are A, AAAA, CNAME, MX and TXT, on host names.
+- The maximum lifetime of a record is 7 days, after which it must have been republished.
+- The threshold construction and the proven relation do not yet have a formal security proof.
+
+# Documentation
+
+- [Motivation](page:por-que) and [applications](page:para-que).
+- [Operation](page:como-funciona), for an overview of the operations.
+- [Architecture](page:arquitetura), [protocol](page:protocolo) and [cryptography](page:criptografia), for the specification of the parts.
+- [Installation](page:comecar), [DNS integration](page:adotar) and [running a network](page:operar), for use of the program.

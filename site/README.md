@@ -6,9 +6,12 @@ nenhuma frase.
 
 ```sh
 node build.mjs          # gera dist/; não precisa instalar nada
-node --test             # links, tabelas, tamanho das páginas, traduções
+node --test             # links, tabelas, tamanho das páginas, traduções, redação
 npm install && npm run dev      # como na Cloudflare, em http://localhost:8787
 ```
+
+O site tem versões em português (`content/pt`) e em inglês (`content/en`). As regras de redação e suas fontes estão em
+[ESTILO.md](ESTILO.md).
 
 ## Onde está cada texto
 
@@ -23,7 +26,7 @@ npm install && npm run dev      # como na Cloudflare, em http://localhost:8787
 
 ## Traduzir
 
-1. Copie `content/pt` para, por exemplo, `content/en` e ajuste `language.json`.
+1. Copie `content/en` para, por exemplo, `content/es` e ajuste `language.json`.
 2. Traduza os valores dos `.json` (menos as chaves) e os `.txt`. Mantenha os nomes dos arquivos. Os `slug` podem ser
    traduzidos.
 3. Rode `node build.mjs`.

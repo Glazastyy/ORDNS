@@ -3,8 +3,8 @@
   "next": "Próxima",
   "contents": "Nesta página",
   "pages": "Páginas",
-  "untranslated": "Esta página ainda não foi traduzida. Segue o original.",
+  "untranslated": "Página ainda não traduzida, exibida no idioma original.",
   "missing-title": "Página não encontrada",
-  "missing-text": "Não há nada neste endereço.",
-  "footer": "ORDNS é um projeto de pesquisa. Não foi auditado e não está pronto para produção."
+  "missing-text": "O endereço solicitado não existe.",
+  "footer": "ORDNS 0.1, versão experimental, sem auditoria externa."
 }

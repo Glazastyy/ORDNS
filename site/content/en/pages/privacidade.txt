@@ -1,0 +1,78 @@
+# Data hidden from the infrastructure
+
+In every mode of use, replicas, validators and evaluators have no access to:
+
+- the name and record type requested;
+- the content of records;
+- the zone, the holder and the issuing authority;
+- the relation between objects of the same zone, except for [timing correlation](page:privacidade#publication).
+
+# Data observable by each participant
+
+{table:visao}
+
+# Read modes
+
+{table:modos}
+
+The options `--oblivious` and `--private` can be combined.
+
+## Direct
+
+The replica receives the client's address and the index. It can count repetitions of the same index and associate them with the address. If it suspects a name, it can compute the corresponding index with the help of the evaluators and confirm the lookup. When the replica is considered an adversary, one of the following modes must be used.
+
+## Oblivious
+
+Messages pass through a relay, which knows the client's address, and a gateway, which knows the content. The protection assumes that the two do not collude.
+
+## Private with two replicas
+
+Each replica receives a vector that, in isolation, is random. The requested object remains hidden for as long as the two do not collude.
+
+## Private homomorphic
+
+The replica processes an encrypted query. The protection holds even if all replicas collude. Each read transfers between 0.7 and 1.5 MB, depending on the size of the database; see [Homomorphic reads](page:homomorfica).
+
+## Local replica
+
+The read takes place on the local machine, from a replica of one's own or through the [bridge](page:adotar). Evaluators receive a blinded point on the first resolution of each name.
+
+# Publication
+
+The credential and the zone remain hidden by the proof. The time of submission is observable. In a test with several zones that published their names in sequence, proximity in time was enough to group every object correctly by zone. With a random delay of up to 40 seconds, comparable to the interval between publications of third parties, the observer's result was equivalent to chance.
+
+The available measures are:
+
+- `--max-delay`, which applies a random delay to each submission;
+- the gateway window, which groups submissions from different clients and changes their order;
+- `ordns cover --submissions`, which sends cover publications at random times.
+
+The effectiveness of these measures depends on the volume of publications by third parties and is reduced in small networks.
+
+# Residual metadata
+
+- Total number of objects.
+- Sequence of updates of each index, with the respective times.
+- Size class (three values).
+- Expiry, with a resolution of one hour.
+- Volume and timing of traffic, for observers of the network. Answers in the oblivious mode are padded to a uniform size; in a test, an observer at the relay did not distinguish existing from nonexistent names (AUC of 0.52).
+- Time until the publication receipt, for observers of the publisher.
+
+# Exposure by other means
+
+- TLS certificates issued by public authorities are recorded in transparency logs with the names they contain.
+- The connection to the address obtained is visible on the network. The name also appears in the initial TLS message when ECH is not used.
+- Publishing the same zone in the conventional DNS exposes the catalogue.
+- Links, messages and repositories may mention the names.
+
+# Use of the bridge
+
+The bridge receives DNS queries in the clear, and its operator has the same visibility as the operator of a recursive resolver. The other ORDNS participants do not observe the queries of the network it serves, save for the blinded point sent to the evaluators on the first resolution of each name.
+
+# Global adversary
+
+An observer of the entire network can correlate times and volumes at the entry and exit of the relay. The system offers no protection against this adversary, a limitation shared by low-latency anonymity networks.
+
+# This website
+
+The website consists of HTML pages without JavaScript, cookies or third-party resources. It is served by Cloudflare, which has access to the visitor's network address and the requested page.

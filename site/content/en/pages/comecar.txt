@@ -1,0 +1,84 @@
+Procedure for running a complete network on one computer: 7 evaluators, 4 validators, 2 replicas, a relay and a gateway, in a single process.
+
+# Requirements
+
+- Access to the repository. The source code is not yet public.
+- A recent stable version of Rust and a C compiler.
+
+The procedure uses laboratory proofs, which can be forged and are intended for tests only.
+
+# Compilation
+
+In the source directory:
+
+    cargo build --release -p ordns-node
+    export PATH="$PWD/target/release:$PATH"
+    export ORDNS_INSECURE_LAB_PROOFS=true
+
+# Starting the network
+
+    ordns devnet init --insecure-lab-proofs
+    ordns devnet run &
+    ordns status
+
+The `status` command displays the verified checkpoint and the height of each node. The network created includes a registration authority with competence over `example`.
+
+# Creating a zone
+
+    ordns zone init company.json company.example
+    ordns registrar issue company.json.request --out grant.json
+    ordns zone install company.json grant.json
+
+The first command generates the keys and the credential request; the second is run by the registration authority; the third installs the credential received.
+
+The file `company.json` contains the zone key and must be kept secret. If the variable `ORDNS_PASSPHRASE` is set at creation, the file is written encrypted.
+
+# Publishing records
+
+    ordns zone set company.json api.company.example "A 300 192.0.2.10" "TXT 60 hello"
+    ordns zone set company.json www.company.example "CNAME 300 api.company.example"
+    ordns zone list company.json
+
+The `set` command publishes the complete set of records of the name and replaces the previous one.
+
+# Resolving names
+
+    ordns resolve www.company.example A
+    ordns resolve missing.company.example A
+    ordns resolve www.company.example A --oblivious --private
+
+The first command follows the CNAME to the address. The second returns a proven absence. The third uses the relay and a homomorphic read.
+
+# Local resolver
+
+    ordns stub --listen 127.0.0.1:5353 &
+    dig @127.0.0.1 -p 5353 www.company.example
+
+The `stub` serves conventional DNS and verifies the answers locally.
+
+# Revoking a zone
+
+    ordns registrar revoke company.example
+    ordns resolve www.company.example A --fresh
+
+Resolution now returns `REVOKED`.
+
+# Integration test with DNS servers
+
+Requires BIND and `dig`. Other servers are included in the test when installed.
+
+    scripts/existing-dns.sh target/release/ordns /tmp/ordns-test
+
+The script publishes a zone from BIND, starts the bridge and configures each server with the output of `ordns connect`. It then changes the zone, checks propagation and stops the bridge to verify that no server falls back to the conventional DNS. The last line displays `PASSED` and the list of servers tested.
+
+# Generating real proofs
+
+All nodes verify real proofs. Generating them requires a specific build:
+
+    cargo build --release -p ordns-node --features prove
+
+The build can take tens of minutes. The network must be created without `--insecure-lab-proofs` and without the variable `ORDNS_INSECURE_LAB_PROOFS`. On 4 cores, each publication takes more than one hour.
+
+# Common problems
+
+{table:problemas}

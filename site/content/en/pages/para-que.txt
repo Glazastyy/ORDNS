@@ -1,0 +1,50 @@
+The applications below follow from the design of the system. Version 0.1 is experimental and must not be used to protect sensitive information; see [Project status](page:situacao).
+
+# Hosting of zones with sensitive names
+
+This applies to organizations whose host names reveal internal infrastructure, customers or projects. The zone of a software provider that assigns a subdomain to each customer (`customer.service.example`) is its customer list. With ORDNS, the hosting provider stores encrypted objects and cannot identify which of them belong to the zone.
+
+The protection covers storage and lookup of names. A name may still be disclosed by other means, the most frequent being a TLS certificate issued by a public authority, which records the name in certificate transparency logs. Wildcard certificates, or certificates issued by an internal authority, avoid that record. Publishing the zone in the conventional DNS at the same time cancels the confidentiality of the catalogue.
+
+# DNS providers
+
+The operator of a replica has no access to zones in the clear. An incident in its systems exposes ciphertexts, sizes, expiry times and the update history of each index.
+
+Since answers are verified by the client, third-party replicas can be used without trusting the operator's integrity. Selection comes to depend on capacity and location.
+
+# Clients
+
+The client detects altered records and false denials of existence, regardless of who operates the replica or the local resolver. Blocking a domain by a forged `NXDOMAIN` answer is rejected; a refusal to answer leads to an attempt at another replica.
+
+The private read modes hide the requested index from the replica, and the oblivious mode hides the client's network address. The levels of protection and their costs are given in [Privacy](page:privacidade).
+
+# Resistance to selective blocking
+
+Evaluators do not identify the name they operate on and hence cannot refuse a specific one. Replicas can refuse an index once someone has computed it from the name; blocking an entire zone requires knowing and computing every name. The registration authority retains the ability to revoke the zone.
+
+# Audit and recovery
+
+Changes are entered in an append-only history, with consistency proofs similar to those of certificate transparency. A hijacked zone can be revoked by the registration authority and reissued to its holder by means of a recovery key kept offline.
+
+# Consortium networks
+
+An ORDNS network can be founded by a restricted group, such as the institutions of a sector, universities or public bodies. Each member publishes its zones and keeps a full replica, without access to the names of the others. Evaluators and validators are distributed among the members.
+
+This scenario is the most compatible with the [performance limitations](page:desempenho) of the current version, given that the number of names is limited and changes are infrequent.
+
+# Research
+
+The implementation combines a threshold oblivious pseudorandom function, distributed key generation, zero-knowledge proofs over a virtual machine, Byzantine consensus, sparse Merkle trees, oblivious HTTP and private information retrieval. A complete network runs on a single computer. The repository contains test vectors, the measurement programs and the attack tests.
+
+# Cases not served
+
+- Zones without sensitive names. DNSSEC provides authentication at lower cost with mature implementations.
+- Records changed at intervals of seconds or minutes, as in DNS load balancing and service discovery. Proof generation rules out this use.
+- Zones that depend on SRV, CAA, HTTPS, wildcards, delegation of subzones or names with underscores (DKIM, DMARC). Profile 0.1 does not include them.
+- Anonymity against an adversary that observes the entire network. Tor is better suited and can be used in combination.
+- Independence from the registration authority.
+- Production use, until an audit has been carried out.
+
+# Summary
+
+{table:usos}

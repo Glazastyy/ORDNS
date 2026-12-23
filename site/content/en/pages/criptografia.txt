@@ -1,0 +1,94 @@
+# Suite
+
+{table:suite}
+
+The suite is fixed in each protocol version, without negotiation per connection.
+
+# Threshold oblivious pseudorandom function
+
+The conversion of names into indices uses a function `F(k, name)` with the following properties:
+
+- pseudorandomness: without `k`, the outputs are indistinguishable from random values;
+- obliviousness: the holder of `k` takes part in the computation without obtaining the name or the output;
+- verifiability: the client confirms that the key registered in the manifest was used;
+- threshold: `k` is shared, and the computation requires `t` share holders.
+
+The construction starts from the VOPRF of RFC 9497 over ristretto255 with SHA-512. The client maps the name to a group element and multiplies it by a uniformly random scalar. The distribution of the element sent to the evaluator is independent of the name, so the hiding is perfect and relies on no computational assumption.
+
+The threshold uses Shamir secret sharing: the key is the constant term of a polynomial of degree `t − 1`, and each evaluator holds the value of the polynomial at one point. Interpolating the responses of `t` evaluators produces the result that the complete key would produce.
+
+Each response includes a DLEQ proof with respect to the evaluator's public key. Invalid responses are discarded and replaced by those of another evaluator. The implementation is checked against the test vectors of RFC 9497, including those for batched evaluation.
+
+Existing security analysis covers the VOPRF of RFC 9497. Its combination with a threshold, in the form used here and against an adaptive adversary, still requires a proof.
+
+# Distributed key generation
+
+Each evaluator draws a polynomial, publishes commitments to its coefficients and sends each participant the corresponding value over an encrypted channel. The recipient checks the value against the commitments. The global key is the sum of the constant terms and is not computed at any point of the protocol.
+
+A participant that sends an inconsistent value is identified, and the ceremony must be restarted without it. The protocol has no complaint phase, so a dishonest participant can delay the ceremony.
+
+# Domain separation
+
+Digests, signatures and derivations include a label that identifies their purpose. Inputs are encoded in deterministic CBOR.
+
+# Record encryption
+
+Records are encrypted with AES-256-GCM-SIV (RFC 8452), under a distinct key for each version of each object. The SIV mode limits the effect of a repeated nonce to revealing that two plaintexts are equal. The public header is included as associated data and binds the ciphertext to the index and the version.
+
+The plaintext is padded to one of three size classes, without compression, since the compressed size depends on the content.
+
+The read key can be obtained by any client that knows the name and has access to the evaluators. Encryption protects the content against holders of the database who do not know the names.
+
+# Zero-knowledge proof
+
+The [proven relation](page:protocolo#proven-relation) includes verification of Ed25519 signatures, Merkle paths, HKDF and operations in ristretto255, which are expensive in arithmetic circuits.
+
+The implementation uses the RISC Zero zero-knowledge virtual machine. The proven program is the Rust module also used by the nodes, which avoids a second implementation of the relation in a circuit language. The proof system requires no trusted setup. Joint verification of the group equations reduced the cost of a publication from 30.1 to 9.5 million cycles.
+
+The manifest fixes the program identifier, and proofs of other programs are rejected.
+
+Only the succinct receipt is accepted. The composite receipt would reveal the number of segments of the execution. The time taken to generate a proof is observable on the publisher's machine.
+
+# Laboratory proofs
+
+For tests, the publisher can check the relation locally and sign the result with a test key whose secret part is public. These proofs can be forged by anyone. They are accepted only by nodes started with `--insecure-lab-proofs`, in networks founded with the same option.
+
+# Merkle trees
+
+The state uses sparse trees of 256 levels with SHA-256 and distinct labels for leaves, inner nodes and empty positions, and for each map. A proof contains the non-empty siblings of the path. A proof of absence shows that the position of the index belongs to an empty subtree.
+
+The pseudorandom distribution of the indices keeps the tree balanced, and its shape is independent of the names.
+
+# Signatures
+
+Credentials, records, votes and manifests are signed with Ed25519. A checkpoint requires signatures from more than two thirds of the validators.
+
+The authenticity of a record's content depends on the keys of the holder and of the authority, verified by the client. A fully compromised validator committee could omit or delay changes and present an old state to clients without history, but could not forge records.
+
+# Access tokens
+
+In the oblivious mode evaluators do not have the client's address with which to limit request rates. Control uses single-use tokens obtained by blind signature, along the lines of Privacy Pass (RFC 9576). The evaluator recognizes a token it issued without associating it with the client that received it. Each evaluator issues its own tokens.
+
+# Private reads
+
+In the mode with two replicas, the client sends each one a bit vector, and the two vectors differ only at the desired position. Each replica returns the sum (XOR) of the selected rows; the sum of the answers is the requested row. Privacy is unconditional, provided that the replicas do not collude.
+
+In the homomorphic mode, a single replica processes the encrypted selection vector, with security based on the Ring-LWE problem. See [Homomorphic reads](page:homomorfica).
+
+In both, the result is a part of the Merkle tree, verified against the root of the checkpoint.
+
+# Security assumptions
+
+- Hardness of the discrete logarithm and its variants in ristretto255.
+- Collision resistance of SHA-256 and SHA-512.
+- Security of AES-256-GCM-SIV, HKDF and Ed25519.
+- Soundness and zero knowledge of RISC Zero.
+- Hardness of Ring-LWE with the adopted parameters, in the homomorphic mode.
+- Fewer than `t` evaluators compromised in the same epoch.
+- At most `f` validators with arbitrary behaviour.
+- No collusion between relay and gateway, in the oblivious mode.
+- Correctness of the implementations, which have not been audited.
+
+# Quantum computers
+
+A quantum computer of sufficient scale would break ristretto255 and Ed25519. The global key could then be computed from the public key, and a copy of the database obtained today would be subject to a dictionary attack. AES-256 and the homomorphic scheme, which is based on lattices, have no known efficient quantum attack, but they do not compensate for the loss of the VOPRF. Replacing the VOPRF with a post-quantum construction of compatible cost is an open problem.

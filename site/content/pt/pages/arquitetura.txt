@@ -1,117 +1,110 @@
-Esta página descreve as peças do sistema e como se encaixam. O passo a passo das operações está em [Protocolo](page:protocolo).
+# Separação de funções
 
-# Princípio
+O sistema distingue três funções que no DNS costumam ficar com o mesmo operador:
 
-O desenho separa três competências que o DNS costuma juntar:
+1. atestar a titularidade de um nome;
+2. verificar que uma alteração foi autorizada;
+3. armazenar e servir os registros.
 
-1. **atestar** quem é o titular de um nome;
-2. **comprovar** que uma mudança foi autorizada;
-3. **armazenar e servir** o resultado.
+A autoridade de registro exerce a primeira e conhece o titular. Validadores e réplicas exercem as outras duas sem acesso ao nome.
 
-Só a primeira precisa saber de quem se trata. As outras duas são feitas às cegas.
-
-# Os três planos
+# Planos
 
     plano administrativo     autoridade de registro ──credencial──▶ titular
                                                                       │
     plano criptográfico      avaliadores ◀──pontos cegos──▶ titular e clientes
                              validadores ◀──objeto + prova── titular
                                   │
-                                  │ checkpoints assinados e mudanças
+                                  │ checkpoints assinados e alterações
                                   ▼
     plano de distribuição    réplica ◀─▶ réplica ◀─▶ réplica
                                   ▲
-                                  │ consultas opacas (direto ou via relay)
+                                  │ consultas por índice (direto ou via relay)
                                 clientes
 
-No plano de distribuição, a unidade é o **objeto opaco**, nunca a zona. Uma réplica não tem como agrupar objetos por zona, porque nada no objeto diz a que zona ele pertence.
+A unidade do plano de distribuição é o objeto, correspondente a um nome. Os campos públicos de um objeto não indicam a zona a que pertence.
 
 # Papéis
 
-{table:papeis}
+As atribuições de cada papel estão em [Funcionamento](page:como-funciona#participantes). Uma organização pode exercer mais de um papel, observadas três restrições: os avaliadores devem ser independentes entre si, os validadores também, e o relay e o gateway de uma mesma consulta não podem ter o mesmo operador. A operação de réplicas é aberta e não requer admissão.
 
-Os papéis são lógicos. Uma organização pode exercer mais de um, mas as garantias dependem de que **avaliadores** sejam independentes entre si, de que **validadores** também sejam, e de que **relay e gateway** não sejam do mesmo dono. Réplicas são abertas: qualquer um pode operar uma, sem pedir permissão.
+# Estado replicado
 
-# O estado replicado
+Cada réplica mantém integralmente:
 
-Toda réplica integral mantém o mesmo estado, composto de:
+- registros: mapa de índice para envelope cifrado;
+- marcadores gastos: valores que impedem o uso repetido de uma unidade de cota;
+- revogações: identificadores de credenciais revogadas;
+- emissores: autoridades de registro admitidas e respectivos escopos;
+- manifesto: configuração da rede, assinada pela governança;
+- histórico: registro somente de acréscimo com o resumo de cada alteração.
 
-- **registros:** um mapa de índice opaco para envelope cifrado;
-- **marcadores gastos:** valores de uso único que impedem gastar a mesma cota duas vezes;
-- **revogações:** identificadores de credenciais anuladas;
-- **emissores:** as autoridades de registro admitidas, cada uma com seu escopo;
-- **manifesto:** a configuração da rede, assinada pela governança;
-- **histórico:** um registro só de acréscimo com o resumo de cada mudança.
-
-Os mapas são **árvores de Merkle esparsas** de 256 níveis. Cada chave possível tem uma posição fixa, e uma subárvore vazia tem um resumo conhecido de antemão. Isso permite provar tanto a presença quanto a ausência de uma chave, com um caminho curto. O histórico usa a mesma ideia da transparência de certificados: dá para provar que uma versão mais nova estende a antiga sem alterá-la.
+Os mapas são árvores de Merkle esparsas de 256 níveis, nas quais as subárvores vazias têm resumo conhecido. O histórico permite provar que um estado estende outro anterior, como nos logs de transparência de certificados (RFC 9162).
 
 # Checkpoints
 
-Cada altura finalizada produz um checkpoint que contém a identidade da rede, a altura, o resumo do anterior, o instante, a configuração em vigor, a geração da chave, as raízes de todos os mapas, a raiz do histórico e o resumo das mudanças. Mais de dois terços dos validadores assinam: 3 de 4 no perfil de laboratório.
+O checkpoint de uma altura contém a identidade da rede, a altura, o resumo do checkpoint anterior, o instante, o resumo da configuração, a geração da chave global, as raízes dos mapas, a raiz do histórico e o resumo das alterações. É válido com assinaturas de mais de dois terços dos validadores (3 de 4 no perfil de laboratório).
 
-Um cliente que confia no arquivo inicial da rede consegue, a partir de um checkpoint, verificar qualquer resposta de qualquer réplica.
+O arquivo inicial da rede e um checkpoint válido bastam para verificar a resposta de qualquer réplica.
 
 # Consenso
 
-Os validadores usam um protocolo de tolerância a falhas bizantinas no estilo do Tendermint, com finalidade imediata: uma altura confirmada não é desfeita. Com `3f + 1` validadores, o sistema tolera `f` arbitrariamente maliciosos.
+Os validadores executam um protocolo tolerante a falhas bizantinas da família do Tendermint, com finalidade imediata. Um comitê de `3f + 1` membros tolera `f` membros com comportamento arbitrário.
 
-Antes de votar, cada validador confere:
+Antes de votar em uma altura, o validador verifica, para cada alteração:
 
-- formato, tamanho e versão, que são verificações baratas;
-- se a âncora da prova é recente e se as listas de emissores e revogações não mudaram desde então;
-- se o marcador de cota ainda não foi gasto;
-- se a versão segue a atual: criação só em lugar vazio, atualização só com o número seguinte e o resumo do anterior;
+- formato, tamanho e versão;
+- idade da âncora da prova e ausência de mudança, desde a âncora, nas listas de emissores e de revogações;
+- ineditismo do marcador de cota;
+- sequência de versões: criação somente em posição vazia, atualização somente com o número seguinte e o resumo da versão em vigor;
 - a prova de conhecimento zero.
 
-Duas mudanças simultâneas do mesmo nome não entram as duas. A que ficar para trás é recusada, e o publicador consulta o novo estado e tenta de novo.
+De duas alterações concorrentes sobre o mesmo índice, uma é aceita. A outra é recusada, e seu publicador deve consultar o estado e refazer a operação.
 
 # Distribuição
 
-Cada altura é empurrada a quatro vizinhos sorteados, entre os nós do diretório e os descobertos na rede. Uma consulta periódica cobre o que se perder. Quem envia dados inválidos é ignorado por um minuto. Tudo que chega é conferido: o protocolo entre pares **não é fonte de autoridade**.
+Cada altura é enviada a quatro vizinhos sorteados entre os nós do arquivo da rede e os descobertos em operação. Uma consulta periódica recupera alturas perdidas. Os dados recebidos são verificados antes do uso, e o nó que envia dados inválidos é ignorado por um minuto.
 
-Não há tabela distribuída nem roteamento de consultas. Cada réplica integral tem tudo e responde localmente.
+O sistema não usa tabela hash distribuída. A réplica integral responde localmente a qualquer índice.
 
-# Uma réplica nova
+# Ingresso de uma réplica
 
-1. Obtém o arquivo da rede, que contém o gênese e pontos de contato.
-2. Pede o checkpoint mais recente a vários operadores e confere assinaturas e idade.
-3. Baixa o estado em pedaços, cada um com seu resumo.
+1. Carrega o arquivo da rede, com o gênese e os pontos de contato.
+2. Obtém o checkpoint mais recente de vários nós e verifica assinaturas e idade.
+3. Baixa o estado em blocos, cada um com seu resumo.
 4. Reconstrói as árvores e compara as raízes com as do checkpoint.
-5. Aplica as mudanças seguintes, em ordem.
-6. Só então atende consultas.
+5. Aplica as alterações posteriores em ordem.
 
-Se algo não confere, ela não serve. O que ela grava em disco é um estado cifrado cujos nomes ela desconhece.
+A réplica começa a responder consultas depois da última etapa. Divergência em qualquer verificação interrompe o processo.
 
-# Transporte
+# Transporte e codificação
 
-Os nós falam QUIC com TLS 1.3 entre si e com os clientes. Todas as mensagens são codificadas em CBOR determinístico, de modo que há uma única representação válida de cada estrutura. Decodificadores recusam formas alternativas, campos desconhecidos e tamanhos acima do limite. O caminho com relay usa HTTP oblíquo.
+A comunicação usa QUIC com TLS 1.3. As mensagens são codificadas em CBOR determinístico (RFC 8949), com representação única para cada estrutura; o decodificador rejeita formas alternativas, campos desconhecidos e tamanhos acima do limite. O modo oblíquo usa HTTP oblíquo.
 
-# O manifesto
+# Manifesto
 
-É a constituição da rede. Fixa os avaliadores e seus limiares, os validadores, os emissores e seus escopos, as chaves de governança, os espaços de nomes migrados, o programa cuja prova é aceita e os parâmetros. Mudá-lo exige:
+O manifesto define os avaliadores e o limiar, os validadores, os emissores e seus escopos, as chaves de governança, os escopos migrados, o identificador do programa de prova e os parâmetros da rede. Sua alteração requer o limiar de assinaturas da governança em vigor e a finalização pelos validadores em vigor, e produz efeito na altura seguinte.
 
-- assinaturas do limiar da governança **anterior**;
-- finalização pelos validadores **anteriores**.
+Os clientes verificam a sequência de manifestos desde o gênese, o que lhes permite acompanhar a substituição dos comitês.
 
-A mudança vale a partir da altura seguinte. Os clientes seguem a corrente de manifestos desde o gênese, e assim acompanham trocas de comitê sem reinstalar nada.
-
-# Parâmetros padrão
+# Parâmetros
 
 {table:parametros}
 
 # Escala
 
-O estado da v0.1 é único e global. Isso simplifica o raciocínio e impõe tetos que convém conhecer:
+O estado da versão 0.1 é único, sem particionamento. Dessa opção decorrem os limites a seguir.
 
-- **Publicações.** Com 16 por altura e uma altura a cada 5 segundos, cabem cerca de 3 por segundo, ou 1,9 milhão por semana. Como cada registro precisa ser renovado em até 7 dias, esse também é, aproximadamente, o maior número de nomes que uma rede com os parâmetros padrão consegue manter vivos. Os parâmetros podem ser alterados, dentro do que a verificação das provas permitir.
-- **Disco.** Cresce com o número de nomes ativos, não de domínios. A especificação estima, sem contar índices nem provas:
+O limite de 16 publicações por altura, com alturas a cada 5 segundos, equivale a 3,2 publicações por segundo, ou 1,9 milhão por semana. Como o prazo máximo de um registro é de 7 dias, esse é também o número aproximado de nomes que uma rede com os parâmetros padrão consegue manter. O limite por altura é configurável e está condicionado ao tempo de verificação das provas.
+
+O espaço em disco cresce com o número de nomes ativos. Os valores abaixo, da especificação, excluem índices e provas:
 
 {table:armazenamento}
 
-- **Histórico.** Cada publicação com prova real acrescenta cerca de 223 KB ao registro de transações.
+Cada publicação com prova real acrescenta cerca de 223 KB ao registro de transações.
 
-Dividir o estado por faixas de índice, nunca por zona, é uma extensão possível. Não está na v0.1.
+O particionamento por faixas de índice é uma extensão possível e não está implementado.
 
-# O programa
+# Implementação
 
-O projeto é escrito em Rust. O núcleo determinístico, com nomes, codificação, criptografia e a relação de autorização, é o mesmo código que roda nos nós e dentro da prova de conhecimento zero. Não existem duas versões da regra para divergirem. O plugin para CoreDNS é escrito em Go.
+Os nós e o cliente são escritos em Rust. O módulo que contém o tratamento de nomes, a codificação, a criptografia e a relação de autorização é compilado para os nós e para a máquina virtual em que as provas são geradas. O plugin para CoreDNS é escrito em Go.

@@ -1,0 +1,127 @@
+Structures and operations of version 0.1. Internal labels use the prefix `ORNS/`, the acronym adopted in the original specification.
+
+# Names
+
+A name is normalized according to IDNA 2008, converted to lowercase ASCII and represented without the trailing dot. The binary form is that of the DNS: labels of 1 to 63 octets preceded by their length, up to a total of 255 octets. Scopes are compared by whole labels, so `othercompany.example` does not belong to `company.example`.
+
+Profile 0.1 accepts host names only. Labels with underscores depend on a future extension.
+
+An object contains all the record sets of one name. The replica identifies neither the existing types nor the proximity between names of the same zone.
+
+# Credential
+
+The holder generates the zone key pair and a quota secret, and sends the public key and a commitment to the secret to the authority. The authority returns a signed `Grant` structure with the fields:
+
+- version, network and issuer;
+- apex and public key of the zone;
+- quota commitment and number of operations per day;
+- revocation salt and identifier;
+- start and end of validity, limited to 400 days.
+
+The revocation identifier is derived from the authority's key and the salt. The derivation is checked when the credential is validated, which prevents an authority from revoking credentials issued by another.
+
+# Index computation
+
+    x   = CBOR(["ORNS/name/v1", network, generation, name])
+    P   = HashToGroup(x)
+    B   = r · P                      r random; the evaluator receives B
+    Ei  = ki · B                     per evaluator, with a DLEQ proof
+    U   = r⁻¹ · Σ λi · Ei            four valid responses
+    y   = Finalize(x, U)
+    PRK = HKDF-Extract(public salt, y)
+    id  = HKDF-Expand(PRK, "ORNS/index/v1")
+    k0  = HKDF-Expand(PRK, "ORNS/read/v1")
+
+`id` is the public index and `k0` the read key. The two derivations are independent, and `k0` cannot be obtained from `id`. The value `y` is kept in the client's encrypted cache.
+
+Up to 64 names can be evaluated in one request, with a batched DLEQ proof. In the oblivious mode each name is sent separately, so that the evaluators do not associate them.
+
+# Record and envelope
+
+The record is the encrypted content of the object. It contains the network, generation, name, version number, digest of the previous version, expiry, removal flag, record sets, signed credential and holder's signature.
+
+The record is padded to 1024, 4096 or 16384 octets and encrypted under a key specific to the version:
+
+    kv = HKDF-Expand(k0, CBOR(["ORNS/value/v1", id, version, previous digest]))
+
+The envelope is the published form:
+
+{table:envelope}
+
+The complete proof is kept in the transaction log. The envelope contains only its digest, which reduces the size of reads and of copies of the state.
+
+# Publication
+
+1. Obtain `id` and `k0` and keep the evaluators' responses with their DLEQ proofs.
+2. Read the version in force at the index, or the proof that it is empty.
+3. Assemble, sign, pad and encrypt the record.
+4. Sign the envelope header with the zone key. The signature is a private input of the proof and is not published.
+5. Generate the proof, anchored to a recent checkpoint.
+6. Send the transaction to the validators, directly or through the relay.
+7. Wait for the finality receipt.
+
+# Proven relation
+
+The proof establishes that the publisher knows private values that simultaneously satisfy:
+
+1. Competence: the name belongs to the apex of the credential, and the credential was signed by an issuer on the authenticated list whose scope includes the apex.
+2. Validity: the credential is in force and absent from the revocation list, and the expiry of the object respects that of the credential and the maximum lifetime of the network.
+3. Correctness of the index: the public index results from the evaluation of the name by at least four evaluators of the manifest, with verified DLEQ proofs.
+4. Authorization: the zone key signed the envelope header, which includes the digest of the ciphertext.
+5. Quota: the nullifier was derived from the quota secret of the credential, with a counter within the daily limit.
+6. Binding: all values refer to the same header, network, generation and version of the proof program.
+
+Correctness of the encryption is outside the relation. A holder can publish invalid content at the indices of its own zone, in which case the client returns `CORRUPT_RECORD`.
+
+# Quotas
+
+The credential authorizes a number of writes per UTC day (100 by default). Each write consumes one unit `j`, identified by the nullifier:
+
+    N = HMAC-SHA256(secret, CBOR(["ORNS/nullifier/v1", network, day, j]))
+
+Repeating `j` produces the same nullifier and is refused. Distinct nullifiers of the same credential cannot be associated with each other, even by the issuing authority.
+
+# Resolution
+
+1. Normalize the name and load the manifest.
+2. Obtain `id` and `k0`, from the cache or from the evaluators.
+3. Request the object from a replica or, in the private mode, the part of the tree that contains the index.
+4. Verify the checkpoint: signatures, height not below the last one observed, age of at most 60 seconds and consistency with the known history.
+5. Verify the Merkle path, of presence or absence.
+6. For a present envelope, derive `kv`, decrypt, and verify the name, network, generation, version, previous digest, expiry, holder's signature, credential, issuer and revocation.
+7. Return the records of the requested type, with the TTL limited to the remaining lifetime.
+8. For a CNAME, repeat the procedure with the target name, with cycle detection and a limit of 8 hops.
+
+# Results
+
+{table:respostas}
+
+Verification and availability failures are distinct from the nonexistence of a name. Converting a failure into `NXDOMAIN` would let a replica suppress names, for which reason the bridge translates failures into `SERVFAIL`.
+
+# Removal and expiry
+
+A removal is a new version of the object with a flag inside the encrypted content, indistinguishable from an update for the other participants.
+
+The lifetime of an object is at most 7 days, rounded to the hour. The publisher must renew it before it expires. After expiry and a grace period of one hour, the position becomes empty again and can be occupied starting from version 1.
+
+# Revocation
+
+The authority publishes the revocation identifier with a proof of competence that identifies neither the authority nor the zone. An authority declared in the manifest as the successor of another can revoke the credentials of its predecessor.
+
+Clients reject with `REVOKED` the records issued under the credential, from the height in which the revocation is included. The revocation list is downloaded in full, so that the replica does not learn which entry concerns the client.
+
+# Transfer and recovery
+
+A transfer consists of revoking the credential in force and issuing another for the new key. The index depends on the name and the global key and remains the same. The new holder continues the existing version sequence.
+
+The recovery key, generated when the zone is created and kept offline, authenticates the replacement request to the authority.
+
+# Evaluator keys
+
+Share renewal redistributes the same global key in new shares and discards the previous ones. Indices and records are not affected. Shares obtained before a renewal cannot be combined with later ones.
+
+Replacing the global key changes every index. Each holder must republish its inventory, since no other participant knows the names. During the transition, clients query the new generation and, if the object is absent, the previous one. The operation is intended for the case of compromise of the key.
+
+# Migrated scopes
+
+The manifest lists the name spaces served exclusively by ORDNS. For these scopes the client does not query the conventional DNS, even on failure, which prevents downgrade attacks. Other names are resolved by the DNS.

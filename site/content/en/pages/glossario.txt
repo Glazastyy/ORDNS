@@ -1,0 +1,137 @@
+Apex
+:: Name at the top of a zone, such as `company.example`.
+
+AXFR
+:: Complete transfer of a zone between DNS servers.
+
+Bridge
+:: Program that keeps a local replica and answers DNS queries.
+
+Bucket
+:: Subtree of the authenticated map, the unit read in the private modes.
+
+Byzantine fault
+:: Arbitrary behaviour of a participant, including malicious behaviour.
+
+CBOR
+:: Binary data format. The deterministic form has a single representation for each value.
+
+Checkpoint
+:: Digest of the state at a height, signed by more than two thirds of the validators.
+
+Credential
+:: Document signed by the registration authority that binds a key to a zone (`Grant`).
+
+DLEQ
+:: Proof that two pairs of points have the same secret exponent. Used to verify that the evaluator applied its registered share.
+
+DNSSEC
+:: Extension of the DNS that signs records.
+
+DoH and DoT
+:: DNS carried over HTTPS and over TLS.
+
+Envelope
+:: Published form of an object: index, version, expiry, ciphertext and digest of the proof.
+
+Evaluator
+:: Operator that holds a share of the global key and takes part in the computation of indices without access to the names.
+
+Finality
+:: Assurance that a confirmed change will not be reverted.
+
+Gateway
+:: In the oblivious mode, the intermediary that decrypts the request and forwards it to the network without knowing the source address.
+
+Generation
+:: Ordinal number of the evaluators' global key.
+
+Governance
+:: Set of keys that changes the network configuration by threshold.
+
+Height
+:: Ordinal number of a finalized state of the network.
+
+Holder
+:: Owner of the key and credential of a zone. Also called publisher.
+
+Homomorphic encryption
+:: Encryption that permits computation on encrypted data without decrypting it.
+
+Manifest
+:: Signed configuration of the network: committees, authorities, scopes and parameters.
+
+Merkle tree
+:: Structure that summarizes a data set in one value and permits a proof that an element is present. The sparse variant also permits a proof of absence.
+
+Migrated scope
+:: Name space that the governance has declared to be served only by ORDNS.
+
+NODATA
+:: Answer that the name exists but has no records of the requested type.
+
+Nullifier
+:: Single-use value that proves the consumption of a quota unit without identifying the zone.
+
+NXDOMAIN
+:: Answer that the name does not exist.
+
+Oblivious
+:: Qualifies a protocol in which one of the parties performs the computation without knowing the input.
+
+OHTTP
+:: Oblivious HTTP (RFC 9458).
+
+Opaque index
+:: 256-bit number that locates an object and does not reveal its name.
+
+PIR
+:: Private information retrieval: reading an item of a database without revealing which.
+
+Quota
+:: Number of writes per day permitted by a credential.
+
+Registration authority
+:: Entity that attests ownership of domains and issues and revokes credentials.
+
+Relay
+:: In the oblivious mode, the intermediary that knows the client's address and has no access to the content.
+
+Replica
+:: Node that keeps a full copy of the state and answers lookups.
+
+Revocation
+:: Cancellation of a credential before its expiry.
+
+ristretto255
+:: Elliptic curve group used by the pseudorandom function.
+
+Share
+:: Fraction of the global key held by an evaluator.
+
+Stub
+:: Local resolver that serves the programs of the same machine.
+
+Threshold
+:: Minimum number of participants needed for an operation. Written `t`.
+
+TSIG
+:: Shared-key signature for messages between DNS servers.
+
+TTL
+:: Time for which an answer may be kept in a cache.
+
+tVOPRF
+:: Threshold verifiable oblivious pseudorandom function. Used to compute the index of a name.
+
+Validator
+:: Operator that verifies changes, takes part in ordering them by consensus and signs checkpoints.
+
+Zero knowledge
+:: Property of a proof that attests a statement without revealing the data that supports it.
+
+zkVM
+:: Virtual machine that produces a proof that a program was executed correctly.
+
+Zone
+:: Part of the name space under one holder.

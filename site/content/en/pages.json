@@ -1,0 +1,101 @@
+{
+  "inicio": {
+    "title": "ORDNS: Oblivious Replicated Domain Name System",
+    "description": "Domain name system with encrypted records, opaque indices and answers verifiable by the client."
+  },
+  "por-que": {
+    "slug": "motivation",
+    "title": "Motivation",
+    "description": "Exposure of zones to DNS operators, limits of hashing names and the adopted solution."
+  },
+  "para-que": {
+    "slug": "applications",
+    "title": "Applications",
+    "description": "Use cases served and not served by ORDNS."
+  },
+  "como-funciona": {
+    "slug": "operation",
+    "title": "Operation",
+    "description": "Participants and the operations of issuance, publication, resolution, denial and revocation."
+  },
+  "comparacao": {
+    "slug": "comparison",
+    "title": "Comparison with other technologies",
+    "description": "DNSSEC, NSEC5, DoT, DoH, ODoH, GNS and blockchain names in relation to ORDNS."
+  },
+  "arquitetura": {
+    "slug": "architecture",
+    "title": "Architecture",
+    "description": "Planes, replicated state, consensus, checkpoints, distribution, manifest and scale."
+  },
+  "protocolo": {
+    "slug": "protocol",
+    "title": "Protocol",
+    "description": "Structures and operations of version 0.1."
+  },
+  "criptografia": {
+    "slug": "cryptography",
+    "title": "Cryptography",
+    "description": "Primitives, constructions and security assumptions."
+  },
+  "privacidade": {
+    "slug": "privacy",
+    "title": "Privacy",
+    "description": "Data observable by each participant, read modes and residual metadata."
+  },
+  "homomorfica": {
+    "slug": "homomorphic-reads",
+    "title": "Homomorphic reads",
+    "description": "Private information retrieval with one replica: procedure, cost and limitations."
+  },
+  "seguranca": {
+    "slug": "security",
+    "title": "Security",
+    "description": "Adversary model, properties, tested attacks and known limitations."
+  },
+  "desempenho": {
+    "slug": "performance",
+    "title": "Performance",
+    "description": "Method and results of the latency, throughput, propagation and proof measurements."
+  },
+  "comecar": {
+    "slug": "installation",
+    "title": "Installation",
+    "description": "Compiling and running a complete local network."
+  },
+  "adotar": {
+    "slug": "dns-integration",
+    "title": "DNS integration",
+    "description": "Bridge for resolvers, CoreDNS plugin and zone synchronization."
+  },
+  "operar": {
+    "slug": "running-a-network",
+    "title": "Running a network",
+    "description": "Ceremony, foundation, governance, key renewal and recovery."
+  },
+  "comandos": {
+    "slug": "commands",
+    "title": "Commands",
+    "description": "Reference for the ordns program."
+  },
+  "perguntas": {
+    "slug": "faq",
+    "title": "Frequently asked questions",
+    "description": "Relation to the DNS, governance, privacy and operation."
+  },
+  "situacao": {
+    "slug": "status",
+    "title": "Project status",
+    "description": "Implementation, tests, pending work and planned steps."
+  },
+  "glossario": {
+    "slug": "glossary",
+    "title": "Glossary",
+    "description": "Terms used in the documentation."
+  },
+  "referencias": {
+    "slug": "references",
+    "title": "References",
+    "description": "Standards and papers cited."
+  }
+}

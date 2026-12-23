@@ -1,77 +1,89 @@
-Um sistema de segurança que só lista virtudes não merece confiança. Esta página diz contra quem o ORDNS se protege, o que acontece quando cada parte falha, o que foi testado e o que está em aberto.
+As propriedades descritas nesta página são objetivos do projeto, exercitados por testes automáticos. Não houve auditoria externa.
 
-**Nada aqui foi auditado por terceiros.** As propriedades abaixo são o objetivo do desenho e foram exercitadas em testes. Não são garantias demonstradas.
+# Modelo de adversário
 
-# Contra quem
+O adversário pode:
 
-O adversário considerado pode:
-
-- operar quantas réplicas quiser, copiar toda a base e todo o histórico;
-- atrasar, omitir, repetir e adulterar mensagens;
-- consultar nomes pela rede, como qualquer usuário;
-- ser dono de zonas legítimas e tentar usá-las para mexer nas dos outros;
+- operar réplicas em qualquer número e copiar a base e o histórico;
+- atrasar, omitir, repetir e modificar mensagens;
+- consultar nomes como cliente regular;
+- possuir credenciais legítimas para zonas próprias;
 - controlar até `f` de `3f + 1` validadores;
 - controlar menos de `t` avaliadores na mesma época.
 
-O desenho **não** se protege contra quem observa a rede inteira, contra decisões da autoridade de registro dentro da sua competência, nem contra a invasão do computador do usuário ou do titular.
+Estão fora do modelo a observação de toda a rede, as decisões da autoridade de registro dentro de sua competência e o comprometimento do equipamento do usuário ou do titular.
 
-# O que se pretende garantir
+# Propriedades pretendidas
 
-- **Sigilo do catálogo.** Quem tem a base não consegue testar nomes sem a ajuda dos avaliadores.
-- **Separação.** Dois objetos da mesma zona não podem ser ligados pelos dados publicados. Pelo horário, talvez.
-- **Autoridade.** Só quem tem credencial válida para um nome consegue alterá-lo.
-- **Integridade e negação.** Uma réplica não consegue alterar um registro nem fingir que ele não existe.
-- **Frescor.** Um cliente não aceita estado mais velho que 60 segundos, nem anterior ao último que viu.
-- **Disponibilidade.** O sistema segue funcionando com parte dos operadores fora do ar.
+- Confidencialidade do catálogo: o detentor da base não testa nomes sem a participação dos avaliadores.
+- Não associação: os dados publicados não relacionam objetos da mesma zona. A correlação por horário é tratada em [Privacidade](page:privacidade#publicacao).
+- Autorização: a alteração de um nome requer credencial válida que o inclua.
+- Integridade: réplicas não alteram registros nem negam falsamente sua existência.
+- Atualidade: o cliente rejeita estado com mais de 60 segundos ou anterior ao último observado.
+- Disponibilidade: o serviço continua com a falha de parte dos operadores, nos limites de cada comitê.
 
-# Se cada parte for comprometida
+# Consequências de comprometimento
 
 {table:compromissos}
 
-# Os comitês são o ponto mais importante
+# Composição dos comitês
 
-A matemática supõe que os avaliadores não se juntem. Quem garante isso é a escolha de quem opera cada um. Sete avaliadores na mesma empresa, na mesma nuvem ou sob a mesma ordem judicial valem por um.
+O limiar dos avaliadores só tem efeito se as parcelas não puderem ser obtidas em conjunto. Avaliadores hospedados no mesmo provedor, administrados pela mesma organização ou sujeitos à mesma jurisdição devem ser considerados um único ponto de falha. Recomenda-se diversidade de organizações, jurisdições, provedores e sistemas operacionais. O mesmo critério se aplica aos validadores.
 
-Um bom comitê tem organizações com interesses diferentes, em jurisdições diferentes, com software de base e provedores diferentes. O mesmo vale para os validadores. A renovação periódica das parcelas ajuda: quem rouba três hoje e uma daqui a um mês não junta quatro da mesma época.
+A renovação periódica das parcelas limita o acúmulo de parcelas comprometidas, já que as de épocas diferentes não podem ser combinadas.
 
-Se quatro parcelas da mesma época vazarem, o sigilo do catálogo **já copiado** se perde para sempre. Trocar a chave protege só o que for publicado depois.
+O comprometimento de quatro parcelas da mesma época expõe a ataque de dicionário todas as cópias da base já obtidas. A substituição da chave global protege somente os objetos publicados depois dela.
 
 # Ataques ensaiados
 
 {table:ensaios}
 
-Cada linha corresponde a testes automáticos que rodam a cada mudança do código, a uma medição ou a ambos.
+Cada linha corresponde a testes automáticos executados a cada alteração do código, a uma medição ou a ambos.
 
-# Limites conhecidos
+# Limitações conhecidas
 
-**Provas lentas e revogações.** Uma prova é ancorada em um estado recente e deixa de valer se a lista de revogações mudar antes de ela chegar. Se gerar a prova leva mais de uma hora e há várias revogações por dia em toda a rede, um publicador pode ser obrigado a recomeçar repetidamente. Em uma rede grande isso seria grave. Provas mais rápidas atenuam, e a solução correta exige mudar a relação provada.
+## Concorrência entre provas e revogações
 
-**Adivinhação pela rede.** Quem tem tempo, dinheiro e muitos endereços pode testar nomes previsíveis nos avaliadores. O limite de ritmo encarece, não impede.
+Uma prova é ancorada em estado recente e perde a validade se a lista de revogações for alterada antes de sua inclusão. Com provas de mais de uma hora e várias revogações por dia na rede, o publicador pode ter de refazê-las sucessivas vezes. O problema se agrava com o tamanho da rede. Sua correção requer alteração da relação provada.
 
-**Nomes novos em massa.** Pedir milhões de subdomínios aleatórios força trabalho nos avaliadores. O limite por origem contém o ataque, mas também pode atingir quem compartilha o endereço com o atacante.
+## Busca por nomes previsíveis
 
-**Falha seletiva.** Uma réplica pode recusar índices escolhidos. O cliente procura outra, mas se todas as réplicas ao alcance conspirarem, o resultado é um erro. Nunca é uma resposta falsa.
+Um atacante com muitos endereços pode testar candidatos nos avaliadores. O limite de taxa eleva o custo do ataque e não o impede.
 
-**Cliente novo e isolado.** Um cliente que nunca viu a rede e só alcança nós de um atacante não consegue ser enganado sobre o conteúdo, mas pode receber um estado de até 60 segundos atrás. Se o atacante também controlar o relógio do cliente, mais velho ainda.
+## Consultas a nomes aleatórios
 
-**O arquivo inicial.** Toda a confiança começa no `directory.json`. Quem o troca troca a rede inteira. Ele precisa chegar por um meio confiável.
+O envio de grande número de subdomínios inexistentes consome processamento dos avaliadores. O limite por origem restringe o ataque e pode afetar usuários que compartilham o endereço do atacante.
 
-**Chaves em arquivos.** Não há suporte a módulos de hardware. Os arquivos são criados com acesso só do dono e podem ser cifrados por senha.
+## Recusa seletiva
 
-**Cerimônias que recomeçam.** Um participante desonesto é identificado, mas a cerimônia recomeça sem ele.
+Uma réplica pode recusar índices específicos. Se todas as réplicas acessíveis ao cliente o fizerem, a resolução termina em erro.
 
-**Computadores quânticos.** Não há resistência. Veja [Criptografia](page:criptografia#computadores-quanticos).
+## Cliente isolado
 
-# O que falta demonstrar
+Um cliente sem estado anterior, com acesso apenas a nós do atacante, pode receber estado com até 60 segundos de atraso, ou mais, se o atacante controlar também o relógio do cliente.
 
-- Uma redução de segurança para a função pseudoaleatória com limiar, contra adversários ativos e adaptativos.
-- Uma demonstração de que a relação provada captura exatamente a autorização pretendida.
-- Uma análise formal do vazamento por metadados.
+## Distribuição do arquivo da rede
+
+A verificação parte do arquivo `directory.json`. Sua substituição direciona o cliente a outra rede. O arquivo deve ser distribuído por canal autenticado.
+
+## Armazenamento de chaves
+
+As chaves são mantidas em arquivos com permissão restrita ao proprietário, cifráveis por senha. Módulos de segurança em hardware não são suportados.
+
+## Computadores quânticos
+
+Ver [Criptografia](page:criptografia#computadores-quanticos).
+
+# Demonstrações pendentes
+
+- Redução de segurança da função pseudoaleatória com limiar contra adversário ativo e adaptativo.
+- Demonstração de que a relação provada corresponde à autorização pretendida.
+- Análise formal do vazamento por metadados.
 
 # Dependências
 
-O projeto usa bibliotecas criptográficas conhecidas, em vez de implementações próprias das primitivas, e verificações automáticas de falhas publicadas nelas. As exceções, falhas conhecidas em partes do código que não são alcançadas, são listadas com o motivo de cada uma.
+As primitivas criptográficas provêm de bibliotecas públicas. As dependências da versão 0.1 foram examinadas com `cargo audit` e `govulncheck`. Vulnerabilidades em código não alcançado pelo programa são registradas como exceção, com a justificativa correspondente.
 
-# Encontrou uma falha?
+# Comunicação de vulnerabilidades
 
-Relate de forma privada a quem mantém o repositório, com os passos para reproduzir, antes de publicar.
+Vulnerabilidades devem ser comunicadas de forma reservada aos mantenedores do repositório, com os passos para reprodução, antes de qualquer divulgação.

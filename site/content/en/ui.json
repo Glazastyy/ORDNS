@@ -1,0 +1,10 @@
+{
+  "previous": "Previous",
+  "next": "Next",
+  "contents": "On this page",
+  "pages": "Pages",
+  "untranslated": "This page has not been translated and is shown in the original language.",
+  "missing-title": "Page not found",
+  "missing-text": "The requested address does not exist.",
+  "footer": "ORDNS 0.1, experimental version, without external audit."
+}

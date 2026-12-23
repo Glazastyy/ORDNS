@@ -1,14 +1,14 @@
-Referência do programa `ordns`. Todo comando aceita `--help`, com a lista completa de opções da versão instalada.
+Referência do programa `ordns`. A opção `--help` exibe a sintaxe completa de cada comando.
 
-# Usar
+# Resolução
 
 {table:cmd-usar}
 
-# Publicar
+# Zonas
 
 {table:cmd-zona}
 
-# Operar
+# Nós e redes
 
 {table:cmd-operar}
 
@@ -22,7 +22,7 @@ Referência do programa `ordns`. Todo comando aceita `--help`, com a lista compl
 
 # Opções comuns
 
-Valem para os comandos que falam com a rede.
+Aplicáveis aos comandos que se comunicam com a rede.
 
 {table:opcoes}
 
@@ -32,7 +32,7 @@ Valem para os comandos que falam com a rede.
 
 # Formato dos registros
 
-Em `ordns zone set`, cada registro é um texto com tipo, TTL e valor:
+Em `ordns zone set`, cada registro é informado como tipo, TTL e valor:
 
     "A 300 192.0.2.10"
     "AAAA 300 2001:db8::10"

@@ -1,57 +1,53 @@
-Não é preciso trocar os seus servidores. Há duas peças, e cada uma serve sozinha: uma para quem **resolve** nomes e outra para quem **publica**.
+A integração com servidores DNS existentes tem dois componentes independentes: a ponte, para resolvedores, e a sincronização de zona, para servidores autoritativos.
 
-    quem publica                                     quem resolve
+    servidor autoritativo                            resolvedor
 
     BIND, NSD, Knot,                                 Unbound, BIND,
     PowerDNS                                         PowerDNS, CoreDNS
         │                                                ▲
-        │ transferência de zona                          │ DNS comum
+        │ transferência de zona                          │ DNS
         ▼                                                │
     ordns zone sync  ───▶  rede ORDNS  ───▶  ordns bridge
 
-Só os escopos que a governança da rede declarou migrados passam pelo ORDNS. O resto continua onde estava.
+São encaminhados ao ORDNS os escopos declarados migrados no manifesto da rede. Os demais nomes seguem o caminho de resolução já configurado.
 
-# Para quem opera um resolvedor
+# Ponte
 
-**1. Rode a ponte** ao lado do resolvedor. Ela mantém uma réplica verificada, usa apenas conexões de saída e fala DNS comum.
+A ponte mantém uma réplica verificada do estado, estabelece somente conexões de saída com a rede ORDNS e atende consultas DNS.
 
     ordns bridge --listen 127.0.0.1:5300 --directory directory.json
 
-**2. Gere a configuração** para o seu servidor e inclua-a na que já existe.
+O comando `connect` gera o trecho de configuração do resolvedor, a ser incluído na configuração existente:
 
     ordns connect unbound
 
 {table:servidores}
 
-# O que a ponte garante
+# Comportamento da ponte
 
-- Cada resposta foi verificada contra o estado assinado da rede.
-- Respostas em cache são descartadas quando deixam de ser verdade.
-- Se a ponte não tem um estado recente, responde `SERVFAIL`.
-- Um nome de escopo migrado nunca é procurado no DNS comum.
+- As respostas são verificadas contra o estado assinado da rede.
+- Respostas em cache são invalidadas quando o registro correspondente muda ou é revogado.
+- Sem estado recente, a ponte responde `SERVFAIL`.
+- Nomes de escopos migrados não são consultados no DNS convencional.
 
-# O que a ponte não garante
+O operador da ponte tem acesso às consultas. O tráfego entre a ponte e o resolvedor não é autenticado; ambos devem estar na mesma máquina ou em rede confiável. A escuta em endereço não local requer a opção `--public`. Os usuários finais confiam no resolvedor, como no DNS; a verificação de ponta a ponta requer o cliente ORDNS no equipamento do usuário.
 
-- Quem opera a ponte vê as consultas.
-- Entre a ponte e o resolvedor não há autenticação. Deixe os dois na mesma máquina ou em uma rede confiável. Para escutar fora do endereço local é preciso pedir com `--public`.
-- O usuário final confia no resolvedor, como hoje. A verificação de ponta a ponta só existe quando o cliente ORDNS roda na máquina dele.
+# DNSSEC nos escopos migrados
 
-# Por que o DNSSEC é desligado nesses escopos
+A configuração gerada declara os escopos migrados como não assinados. A ponte não possui as chaves DNSSEC da zona superior, e um resolvedor com validação rejeitaria as respostas sem essa exceção.
 
-A configuração gerada marca os escopos migrados como não assinados. A ponte confere tudo por outro caminho, mas não tem as chaves DNSSEC da zona pai, e um resolvedor validante exigiria assinaturas que não existem. A exceção vale só para esses escopos.
+# Cache dos resolvedores
 
-# Cache e TTL
+Unbound e Knot Resolver são configurados sem cache para os escopos migrados. BIND, PowerDNS Recursor e dnsmasq mantêm cache próprio, de modo que alterações e revogações só chegam aos usuários após o vencimento do TTL. A opção `--max-ttl 30` da ponte limita esse intervalo a 30 segundos.
 
-Unbound e Knot são configurados para não guardar cópia, porque a ponte já é o cache. BIND, PowerDNS e dnsmasq guardam, e nesses uma revogação só chega aos usuários quando a cópia vence. Use `--max-ttl 30` para limitar a espera.
-
-`--answers` e `--names` limitam a memória da ponte. Para ver o que está acontecendo:
+As opções `--answers` e `--names` limitam a memória usada pela ponte. As estatísticas e a lista de escopos são consultadas por DNS:
 
     dig @127.0.0.1 -p 5300 CH TXT stats.ordns.
     dig @127.0.0.1 -p 5300 CH TXT scopes.ordns.
 
 # Plugin para CoreDNS
 
-Descobre sozinho, na ponte, quais escopos migraram, e acompanha as mudanças.
+O plugin obtém da ponte a lista de escopos migrados e acompanha suas alterações.
 
     .:53 {
         ordns 127.0.0.1:5300
@@ -59,19 +55,19 @@ Descobre sozinho, na ponte, quais escopos migraram, e acompanha as mudanças.
         cache
     }
 
-Enquanto a lista de escopos não for conhecida, ele responde `SERVFAIL` a tudo, para não mandar um nome migrado ao lugar errado.
+Até obter a lista, o plugin responde `SERVFAIL` a todas as consultas, para evitar o encaminhamento de nomes migrados ao DNS convencional.
 
-# Para quem publica uma zona
+# Sincronização de zona
 
-O servidor atual continua sendo o lugar onde a zona é editada. Para ele, o ORDNS é mais um secundário.
+O comando `zone sync` atua como servidor secundário: obtém a zona por transferência e publica as diferenças no ORDNS. A edição da zona continua no servidor atual.
 
     ordns zone init empresa.json empresa.example
     ordns zone sync empresa.json --from 192.0.2.53:53 --tsig chave.txt --dry-run
     ordns zone sync empresa.json --from 192.0.2.53:53 --tsig chave.txt --every 300 --notify 0.0.0.0:5353
 
-Entre o primeiro e o segundo comando, a autoridade de registro emite a credencial, como em [Começar](page:comecar#obter-uma-zona).
+A credencial deve ser instalada após o primeiro comando, como descrito em [Instalação](page:comecar#criacao-de-uma-zona).
 
-No BIND, basta permitir a transferência e o aviso:
+Configuração correspondente no BIND:
 
     key xfer { algorithm hmac-sha256; secret "..."; };
     zone "empresa.example" {
@@ -83,26 +79,24 @@ No BIND, basta permitir a transferência e o aviso:
 
 O arquivo `chave.txt` contém `hmac-sha256:xfer:` seguido do mesmo segredo.
 
-# Cuidados na sincronização
+# Restrições da sincronização
 
-- Só as diferenças são publicadas, e o que está perto de vencer é renovado.
-- O que não cabe no perfil atual, como SRV, CAA e curingas, é listado e **impede** a publicação. Sem isso, os resolvedores passariam a ouvir que esses nomes não existem. `--partial` aceita a perda.
-- Se mais da metade dos nomes sumir de uma vez, a sincronização para. `--allow-shrink` libera.
-- Sem `--tsig`, quem controla o caminho até o servidor controla a zona.
-- Se a zona também continua pública no DNS comum, o catálogo não está protegido.
+- Registros fora do perfil 0.1, como SRV, CAA e curingas, são relacionados e interrompem a publicação, pois os nomes correspondentes passariam a ser negados. A opção `--partial` publica os demais.
+- A redução do número de nomes em mais da metade interrompe a sincronização. A opção `--allow-shrink` a autoriza.
+- Sem TSIG, quem controla o caminho de rede até o servidor pode alterar a zona publicada.
+- A manutenção da zona no DNS público expõe o catálogo.
 
 # Delegação pública
 
-Quem administra a zona pai pode delegar um escopo a pontes públicas, com registros NS comuns. Aí qualquer resolvedor do mundo chega ao ORDNS sem configurar nada:
+O administrador da zona superior pode delegar um escopo a pontes públicas por registros NS, o que permite a resolução por qualquer resolvedor sem configuração específica:
 
     ordns bridge --public --ns ns1.exemplo --ns ns2.exemplo
 
-O usuário passa a confiar na ponte, como hoje confia em um servidor autoritativo, e a delegação não pode ser assinada com DNSSEC.
+Nesse arranjo a ponte exerce o papel de servidor autoritativo, em que o usuário precisa confiar, e a delegação não pode ser assinada com DNSSEC.
 
-# Um roteiro prudente
+# Procedimento recomendado de avaliação
 
-1. Suba a rede local e o ensaio completo em uma máquina de teste.
-2. Escolha uma zona sem importância e sincronize com `--dry-run`. Veja o que não cabe.
-3. Ligue a ponte a um resolvedor de teste.
-4. Derrube a ponte de propósito e veja o que os usuários veriam.
-5. Só então pense em nomes de verdade, sabendo que o projeto não foi auditado.
+1. Executar a rede local e o teste de integração em máquina de teste.
+2. Sincronizar uma zona não crítica com `--dry-run` e examinar os registros incompatíveis.
+3. Ligar a ponte a um resolvedor de teste.
+4. Interromper a ponte e observar o comportamento dos clientes.
