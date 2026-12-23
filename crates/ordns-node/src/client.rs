@@ -233,9 +233,15 @@ impl Client {
     async fn refresh(&self, s: &mut Session) -> Result<Checkpoint> {
         let mut found = vec![];
         let mut last_err = Error::Unavailable("no readers configured".into());
-        for peer in shuffled(self.dir.readers()) {
-            let req = Request::Root { network_id: self.network_id.clone(), height: None };
-            match self.call(&self.reading, &peer, req, Duration::from_secs(3)).await {
+        // Three at a time, so that dead nodes do not add up their timeouts.
+        let mut asks = futures_util::stream::iter(shuffled(self.dir.readers()))
+            .map(|peer| async move {
+                let req = Request::Root { network_id: self.network_id.clone(), height: None };
+                (self.call(&self.reading, &peer, req, Duration::from_secs(3)).await, peer)
+            })
+            .buffer_unordered(3);
+        while let Some((r, peer)) = asks.next().await {
+            match r {
                 Ok(Response::Root { checkpoint, .. }) => found.push((checkpoint, peer)),
                 Ok(_) => {}
                 Err(e) => last_err = e,
@@ -244,6 +250,7 @@ impl Client {
                 break;
             }
         }
+        drop(asks);
         // Oldest first: each accepted one then has to extend the previous.
         found.sort_by_key(|(c, _)| c.height());
         for (c, peer) in &found {

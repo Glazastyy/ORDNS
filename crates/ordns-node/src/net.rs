@@ -215,7 +215,10 @@ impl Caller {
             (SocketAddr::V6(_), SocketAddr::V4(a)) => (a.ip().to_ipv6_mapped(), a.port()).into(),
             (_, a) => a,
         };
-        let c = self.endpoint.connect_with(cfg, addr, "orns")?.await?;
+        // Far below the request timeout: a dead node must not hold up a
+        // client that has others to ask.
+        let handshake = self.endpoint.connect_with(cfg, addr, "orns")?;
+        let c = tokio::time::timeout(Duration::from_secs(2), handshake).await.context("no answer")??;
         self.conns.lock().unwrap().insert(p.clone(), c.clone());
         Ok(c)
     }
