@@ -1,0 +1,27 @@
+{
+  "origin": "https://ordns.org",
+  "default": "pt",
+  "home": "inicio",
+  "pages": [
+    "inicio",
+    "por-que",
+    "para-que",
+    "como-funciona",
+    "comparacao",
+    "arquitetura",
+    "protocolo",
+    "criptografia",
+    "privacidade",
+    "homomorfica",
+    "seguranca",
+    "desempenho",
+    "comecar",
+    "adotar",
+    "operar",
+    "comandos",
+    "perguntas",
+    "situacao",
+    "glossario",
+    "referencias"
+  ]
+}

@@ -1,0 +1,128 @@
+Descrição detalhada das estruturas e operações da versão 0.1. As razões criptográficas estão em [Criptografia](page:criptografia). Os rótulos internos usam o prefixo `ORNS/`, nome original da especificação.
+
+# Nomes
+
+Um nome é normalizado antes de tudo: IDNA 2008 para caracteres internacionais, minúsculas em ASCII, sem o ponto final. A forma binária é a do DNS, com rótulos de 1 a 63 octetos precedidos do comprimento, e no máximo 255 no total. Comparações de escopo usam rótulos inteiros: `outraempresa.example` não está dentro de `empresa.example`.
+
+O perfil 0.1 aceita apenas nomes de host. Sublinhados ficam para uma extensão.
+
+Um objeto reúne **todos os registros de um nome exato**. Assim a réplica não descobre que tipos existem, e nomes irmãos não ficam juntos.
+
+# Credencial
+
+O titular gera um par de chaves de zona e um segredo de cota, e envia à autoridade a chave pública e um compromisso com o segredo. A autoridade devolve um `Grant` assinado com:
+
+- versão, rede e emissor;
+- ápice da zona e chave pública da zona;
+- compromisso da cota e número de operações por dia;
+- sal e identificador de revogação;
+- início e fim da validade, no máximo 400 dias.
+
+O identificador de revogação deriva da chave da autoridade e de um sal, e a prova confere essa derivação. Isso impede que uma autoridade revogue credenciais de outra.
+
+# Do nome ao índice
+
+    x   = CBOR(["ORNS/name/v1", rede, geração, nome])
+    P   = HashToGroup(x)
+    B   = r · P                      r aleatório: o avaliador só vê B
+    Ei  = ki · B                     de cada avaliador, com prova DLEQ
+    U   = r⁻¹ · Σ λi · Ei            quatro respostas válidas bastam
+    y   = Finalize(x, U)
+    PRK = HKDF-Extract(sal público, y)
+    id  = HKDF-Expand(PRK, "ORNS/index/v1")
+    k0  = HKDF-Expand(PRK, "ORNS/read/v1")
+
+`id` é o índice público e `k0` é a chave de leitura. Um não permite calcular o outro. O cliente guarda `y` em cache cifrado e nunca o envia a ninguém.
+
+Quando vários nomes novos são pedidos ao mesmo tempo, até 64 viajam juntos com uma única prova DLEQ em lote. No modo oblíquo isso não é feito, para não ligar os nomes entre si.
+
+# Registro e envelope
+
+O **registro** é o conteúdo privado: rede, geração, nome, número de versão, resumo da versão anterior, expiração, indicador de remoção, conjuntos de registros, credencial com sua assinatura e a assinatura do titular.
+
+Ele é preenchido até 1024, 4096 ou 16384 octetos e cifrado com uma chave própria da versão:
+
+    kv = HKDF-Expand(k0, CBOR(["ORNS/value/v1", id, versão, resumo anterior]))
+
+O **envelope** é o que se publica:
+
+{table:envelope}
+
+Não há campo para zona, dono, autoridade ou endereço de origem. O envelope guarda só o resumo da prova. A prova inteira fica no registro de transações, para que leituras e cópias do estado sejam leves.
+
+# Publicação
+
+1. Obter `id` e `k0` dos avaliadores, guardando a transcrição com as provas DLEQ.
+2. Consultar o estado atual de `id`: versão e resumo do envelope em vigor, ou a prova de que está vazio.
+3. Montar, assinar, preencher e cifrar o registro.
+4. Assinar o cabeçalho do envelope com a chave da zona. Essa assinatura **não** é publicada; ela entra na prova.
+5. Gerar a prova, ancorada em um checkpoint recente.
+6. Enviar aos validadores, direto ou pelo relay.
+7. Esperar o recibo de finalidade.
+
+# O que a prova demonstra
+
+O publicador demonstra, sem revelar nenhum dos dados privados, que conhece valores para os quais tudo isto é verdade ao mesmo tempo:
+
+1. **Competência.** O nome está dentro do ápice da credencial. A credencial foi assinada por um emissor que consta da lista autenticada e tem competência sobre aquele ápice.
+2. **Validade.** A credencial está em vigor, não consta da lista de revogações, e a expiração do objeto respeita a credencial e o prazo máximo.
+3. **Índice correto.** O índice público é mesmo o resultado da avaliação daquele nome, com quatro ou mais respostas verificadas dos avaliadores oficiais.
+4. **Autorização.** O titular assinou exatamente este cabeçalho, incluindo o resumo do texto cifrado.
+5. **Cota.** O marcador deriva do segredo de cota da credencial e está dentro do limite do dia.
+6. **Vínculo.** Tudo se refere ao mesmo cabeçalho, rede, geração e versão do programa. Uma prova não pode ser transplantada para outro envelope.
+
+A prova **não** cobre a cifragem. Um titular pode publicar lixo no próprio índice, mas não no de outra pessoa. O cliente distingue registro ausente, bem formado e malformado, e nunca trata o malformado como inexistente.
+
+# Cotas
+
+Cada credencial autoriza certo número de escritas por dia UTC, 100 por padrão. Para gastar a unidade `j`, calcula-se um marcador:
+
+    N = HMAC-SHA256(segredo, CBOR(["ORNS/nullifier/v1", rede, dia, j]))
+
+Repetir `j` produz o mesmo marcador, que é recusado. Marcadores diferentes não podem ser ligados entre si, nem pela autoridade. O resultado é um limite de escrita por zona sem que a rede saiba qual zona escreveu.
+
+# Resolução
+
+1. Normalizar o nome e carregar o manifesto.
+2. Obter `id` e `k0`, do cache ou dos avaliadores.
+3. Pedir `id` a uma réplica, ou o trecho da base que o contém, no modo privado.
+4. Conferir o checkpoint: assinaturas, altura nunca menor que a última vista, idade de no máximo 60 segundos, histórico que estende o já conhecido.
+5. Conferir o caminho de Merkle, de presença ou de ausência.
+6. Havendo envelope, derivar `kv`, decifrar e conferir nome, rede, geração, versão, resumo anterior, expiração, assinatura do titular, credencial, emissor e revogação.
+7. Devolver os registros do tipo pedido, com TTL limitado pela validade restante.
+8. Se for CNAME, repetir para o alvo, com detecção de ciclos e no máximo 8 saltos.
+
+# Respostas possíveis
+
+{table:respostas}
+
+A distinção entre a segunda metade da tabela e "não existe" é central. Transformar um erro em `NXDOMAIN` daria a uma réplica maliciosa um jeito de apagar nomes.
+
+# Remoção e expiração
+
+Remover é publicar uma nova versão marcada como removida, dentro do texto cifrado. Para quem olha de fora, é uma atualização como outra qualquer.
+
+Todo objeto tem prazo, de no máximo 7 dias, arredondado para a hora. O publicador renova antes do fim. Isso limita a retenção de dados abandonados e obriga a rede a reavaliar as credenciais com frequência. Passado o prazo e uma hora de carência, o lugar volta a ficar vazio e pode ser usado de novo a partir da versão 1.
+
+# Revogação
+
+A autoridade publica o identificador de revogação e uma prova de que é competente para revogá-lo, sem revelar qual autoridade é nem qual zona. Uma autoridade que sucedeu outra na lista de emissores pode revogar as credenciais da antecessora.
+
+A partir da altura em que entra, todo registro emitido sob aquela credencial é recusado pelos clientes com o erro `REVOKED`. Os textos cifrados continuam armazenados até expirar, e ninguém precisa localizá-los. Os clientes baixam a lista inteira de revogações, para não revelar à réplica qual delas lhes interessa.
+
+# Transferência e recuperação
+
+Transferir uma zona é revogar a credencial antiga e emitir outra para a nova chave. Os índices não mudam, porque dependem do nome e da chave global, e não do dono. O novo titular continua a numeração de versões de onde parou.
+
+Ao criar a zona, o titular pode gerar uma chave de recuperação e guardá-la fora de linha. Com ela, prova à autoridade que o pedido de substituição é legítimo.
+
+# Troca de chaves dos avaliadores
+
+Há duas operações bem diferentes:
+
+- **Renovar as parcelas.** Os avaliadores redistribuem a mesma chave em parcelas novas e apagam as antigas. Índices e registros não mudam. Quem tinha roubado parcelas antigas fica com valores que não combinam com as novas. Pode ser rotina.
+- **Trocar a chave global.** Todos os índices mudam, e como ninguém na rede sabe os nomes, cada titular precisa republicar o seu inventário. Durante a transição, clientes consultam a geração nova e, se necessário, a anterior. Só se faz se a chave tiver vazado.
+
+# Escopos migrados
+
+O manifesto lista os espaços de nomes que são servidos **apenas** pelo ORDNS. Para eles, o cliente nunca recorre ao DNS comum, aconteça o que acontecer. Fora deles, o DNS continua como sempre. É o que permite uma adoção aos poucos sem criar um caminho para o ataque de rebaixamento.

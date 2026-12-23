@@ -1,0 +1,1477 @@
+{
+  "usos": {
+    "caption": "Vale a pena considerar?",
+    "columns": [
+      "Situação",
+      "Resposta curta"
+    ],
+    "rows": [
+      [
+        "Zona com nomes que revelam clientes, projetos ou infraestrutura",
+        "Sim, com atenção aos certificados TLS"
+      ],
+      [
+        "Hospedar zonas de terceiros sem poder lê-las",
+        "Sim"
+      ],
+      [
+        "Consórcio em que cada membro hospeda os nomes de todos",
+        "Sim, talvez o melhor caso hoje para um piloto"
+      ],
+      [
+        "Usuário que não quer revelar o que consulta",
+        "Sim, com `--oblivious` ou `--private`"
+      ],
+      [
+        "Site comum com poucos nomes públicos",
+        "Não: DNSSEC basta"
+      ],
+      [
+        "Registros que mudam a cada minuto",
+        "Não"
+      ],
+      [
+        "Zona que depende de SRV, CAA, curingas ou DKIM",
+        "Ainda não"
+      ],
+      [
+        "Anonimato contra quem observa a rede inteira",
+        "Não: use outra ferramenta"
+      ],
+      [
+        "Escapar da autoridade de registro",
+        "Não: é o contrário do que o projeto propõe"
+      ],
+      [
+        "Produção",
+        "Ainda não"
+      ]
+    ]
+  },
+  "visao-simples": {
+    "caption": "O que cada um fica sabendo",
+    "columns": [
+      "Participante",
+      "Sabe",
+      "Não sabe"
+    ],
+    "rows": [
+      [
+        "Autoridade de registro",
+        "Que você é dono da zona",
+        "Que nomes você publica nela"
+      ],
+      [
+        "Avaliador",
+        "Que alguém pediu uma avaliação",
+        "O nome, o índice, o resultado"
+      ],
+      [
+        "Validador",
+        "Que uma mudança autorizada ocorreu em certo índice",
+        "De que nome, zona ou dono"
+      ],
+      [
+        "Réplica",
+        "Que um índice foi lido",
+        "Que nome é, o que há nele"
+      ],
+      [
+        "Relay",
+        "O endereço de quem pergunta",
+        "A pergunta"
+      ],
+      [
+        "Gateway",
+        "A pergunta opaca",
+        "O endereço de quem pergunta"
+      ]
+    ]
+  },
+  "comparacao": {
+    "caption": "O que cada tecnologia protege",
+    "columns": [
+      "Tecnologia",
+      "Resposta autêntica",
+      "Pergunta oculta na rede",
+      "Pergunta oculta do resolvedor",
+      "Zona oculta de quem a hospeda",
+      "Mantém os nomes atuais"
+    ],
+    "rows": [
+      [
+        "DNS",
+        "não",
+        "não",
+        "não",
+        "não",
+        "sim"
+      ],
+      [
+        "DNSSEC",
+        "sim",
+        "não",
+        "não",
+        "não",
+        "sim"
+      ],
+      [
+        "NSEC5",
+        "sim",
+        "não",
+        "não",
+        "não",
+        "sim"
+      ],
+      [
+        "DoT, DoH, DoQ",
+        "só o trecho",
+        "sim",
+        "não",
+        "não",
+        "sim"
+      ],
+      [
+        "Oblivious DoH",
+        "só o trecho",
+        "sim",
+        "parcial: oculta quem pergunta",
+        "não",
+        "sim"
+      ],
+      [
+        "GNS",
+        "sim",
+        "sim",
+        "parcial",
+        "parcial",
+        "não"
+      ],
+      [
+        "Nomes em blockchain",
+        "sim",
+        "depende do acesso",
+        "depende do acesso",
+        "não: o registro é público",
+        "não"
+      ],
+      [
+        "ORDNS, cliente próprio",
+        "sim",
+        "sim",
+        "sim, com os modos privados",
+        "sim",
+        "sim"
+      ],
+      [
+        "ORDNS pela ponte",
+        "até a ponte",
+        "depende do trecho até a ponte",
+        "não",
+        "sim",
+        "sim"
+      ]
+    ]
+  },
+  "papeis": {
+    "caption": "Papéis da rede",
+    "columns": [
+      "Papel",
+      "O que faz",
+      "Quem pode exercer"
+    ],
+    "rows": [
+      [
+        "Autoridade de registro",
+        "Confirma o titular, emite e revoga credenciais",
+        "Admitida pela governança, para um escopo"
+      ],
+      [
+        "Titular ou publicador",
+        "Guarda as chaves da zona, cifra, prova e publica",
+        "Quem tem uma credencial"
+      ],
+      [
+        "Avaliador",
+        "Calcula às cegas com sua parcela da chave",
+        "Admitido pela governança"
+      ],
+      [
+        "Validador",
+        "Verifica, ordena e assina o estado",
+        "Admitido pela governança"
+      ],
+      [
+        "Réplica",
+        "Guarda o estado inteiro e responde",
+        "Qualquer um"
+      ],
+      [
+        "Relay",
+        "Esconde o endereço de quem pergunta",
+        "Escolhido pelo cliente"
+      ],
+      [
+        "Gateway",
+        "Abre o pacote oblíquo e fala com a rede",
+        "Escolhido pelo cliente, distinto do relay"
+      ],
+      [
+        "Cliente",
+        "Resolve e confere",
+        "Qualquer um"
+      ],
+      [
+        "Governança",
+        "Muda a configuração da rede por limiar de assinaturas",
+        "Definida na fundação"
+      ]
+    ]
+  },
+  "parametros": {
+    "caption": "Valores padrão da versão 0.1",
+    "columns": [
+      "Parâmetro",
+      "Valor"
+    ],
+    "rows": [
+      [
+        "Intervalo entre checkpoints",
+        "5 s"
+      ],
+      [
+        "Idade máxima de um checkpoint aceito",
+        "60 s"
+      ],
+      [
+        "Diferença de relógio tolerada",
+        "10 s"
+      ],
+      [
+        "Publicações por altura",
+        "16"
+      ],
+      [
+        "Prazo máximo de um registro",
+        "7 dias"
+      ],
+      [
+        "Arredondamento do prazo",
+        "1 h"
+      ],
+      [
+        "Carência depois do prazo",
+        "1 h"
+      ],
+      [
+        "Validade máxima de uma credencial",
+        "400 dias"
+      ],
+      [
+        "Idade máxima da âncora de uma prova",
+        "6 h"
+      ],
+      [
+        "Classes de tamanho",
+        "1024, 4096 e 16384 octetos"
+      ],
+      [
+        "Tamanho máximo de uma prova",
+        "1 MiB"
+      ],
+      [
+        "Avaliadores no laboratório",
+        "7, com limiar 4"
+      ],
+      [
+        "Validadores no laboratório",
+        "4, com quórum 3"
+      ]
+    ]
+  },
+  "armazenamento": {
+    "caption": "Espaço bruto por réplica, segundo a especificação",
+    "columns": [
+      "Nomes ativos",
+      "Objetos de 1 KiB",
+      "Objetos de 4 KiB"
+    ],
+    "rows": [
+      [
+        "10 milhões",
+        "10,24 GB",
+        "40,96 GB"
+      ],
+      [
+        "100 milhões",
+        "102,4 GB",
+        "409,6 GB"
+      ],
+      [
+        "1 bilhão",
+        "1,024 TB",
+        "4,096 TB"
+      ],
+      [
+        "10 bilhões",
+        "10,24 TB",
+        "40,96 TB"
+      ]
+    ]
+  },
+  "envelope": {
+    "caption": "Campos públicos de um envelope",
+    "columns": [
+      "Campo",
+      "Conteúdo"
+    ],
+    "rows": [
+      [
+        "`version`, `suite_id`",
+        "Versão do protocolo e da suíte criptográfica"
+      ],
+      [
+        "`network_id`, `generation`",
+        "Rede e geração da chave global"
+      ],
+      [
+        "`index`",
+        "Índice opaco, 32 octetos"
+      ],
+      [
+        "`serial`",
+        "Número da versão do objeto"
+      ],
+      [
+        "`previous_hash`",
+        "Resumo do envelope anterior, ou zeros"
+      ],
+      [
+        "`expires_bucket`",
+        "Prazo, arredondado"
+      ],
+      [
+        "`nonce`",
+        "12 octetos aleatórios"
+      ],
+      [
+        "`ciphertext`",
+        "Registro preenchido e cifrado"
+      ],
+      [
+        "`quota_epoch`, `nullifier`",
+        "Dia e marcador de cota"
+      ],
+      [
+        "`anchor_height`",
+        "Altura em que a prova se ancora"
+      ],
+      [
+        "`proof_hash`",
+        "Resumo da prova"
+      ]
+    ]
+  },
+  "respostas": {
+    "caption": "O que o cliente pode devolver",
+    "columns": [
+      "Resultado",
+      "Significado",
+      "No DNS comum"
+    ],
+    "rows": [
+      [
+        "registros",
+        "Existe, e foi tudo conferido",
+        "`NOERROR`"
+      ],
+      [
+        "sem registros do tipo",
+        "O nome existe, mas não com esse tipo",
+        "`NOERROR` vazio"
+      ],
+      [
+        "não existe",
+        "Ausência provada, ou remoção assinada pelo titular",
+        "`NXDOMAIN`"
+      ],
+      [
+        "`REVOKED`",
+        "A credencial foi revogada",
+        "`SERVFAIL`"
+      ],
+      [
+        "`EXPIRED`",
+        "O registro ou a credencial passou do prazo",
+        "`SERVFAIL`"
+      ],
+      [
+        "`CORRUPT_RECORD`",
+        "O titular publicou algo malformado, ou a credencial não serve",
+        "`SERVFAIL`"
+      ],
+      [
+        "`INVALID_PROOF`",
+        "A réplica respondeu algo que não confere",
+        "`SERVFAIL`"
+      ],
+      [
+        "`STALE_CHECKPOINT`",
+        "Só há estado velho demais",
+        "`SERVFAIL`"
+      ],
+      [
+        "`UNAVAILABLE`",
+        "Faltam avaliadores ou réplicas",
+        "`SERVFAIL`"
+      ],
+      [
+        "`EQUIVOCATION`",
+        "Dois estados assinados para a mesma altura. O cliente para",
+        "`SERVFAIL`"
+      ]
+    ]
+  },
+  "suite": {
+    "caption": "Suíte criptográfica da versão 0.1",
+    "columns": [
+      "Função",
+      "Escolha"
+    ],
+    "rows": [
+      [
+        "Função pseudoaleatória",
+        "VOPRF ristretto255-SHA512 da RFC 9497, com limiar"
+      ],
+      [
+        "Resumos e árvores",
+        "SHA-256"
+      ],
+      [
+        "Derivação de chaves",
+        "HKDF-SHA256"
+      ],
+      [
+        "Assinaturas",
+        "Ed25519"
+      ],
+      [
+        "Cifragem",
+        "AES-256-GCM-SIV"
+      ],
+      [
+        "Conhecimento zero",
+        "RISC Zero, recibo sucinto"
+      ],
+      [
+        "Leitura homomórfica",
+        "BFV, grau 4096, seleção no estilo do SealPIR"
+      ],
+      [
+        "Codificação",
+        "CBOR determinístico"
+      ],
+      [
+        "Transporte",
+        "QUIC com TLS 1.3"
+      ],
+      [
+        "Transporte oblíquo",
+        "Oblivious HTTP"
+      ],
+      [
+        "Arquivos secretos",
+        "Argon2id e AES-256-GCM-SIV"
+      ]
+    ]
+  },
+  "visao": {
+    "caption": "O que cada participante observa",
+    "columns": [
+      "Participante",
+      "Observa",
+      "Não observa"
+    ],
+    "rows": [
+      [
+        "Autoridade de registro",
+        "Titular, ápice, chave pública, número de escritas permitido",
+        "Nomes, registros, quando e quanto se publica"
+      ],
+      [
+        "Avaliador",
+        "Um ponto aleatório e, sem relay, o endereço de quem pede",
+        "Nome, índice, se o nome existe"
+      ],
+      [
+        "Validador",
+        "Índice, versão, tamanho, prazo, horário e, sem relay, o endereço de quem envia",
+        "Nome, zona, titular, autoridade, conteúdo"
+      ],
+      [
+        "Réplica, modo direto",
+        "Índice lido e, sem relay, o endereço",
+        "Nome, conteúdo"
+      ],
+      [
+        "Réplica, modo privado",
+        "Que houve uma leitura",
+        "Qual objeto, se existia"
+      ],
+      [
+        "Relay",
+        "Endereço, horário, volume",
+        "Destino da leitura, conteúdo"
+      ],
+      [
+        "Gateway",
+        "Mensagens opacas, horário",
+        "Endereço"
+      ],
+      [
+        "Operador da ponte",
+        "Nome, tipo e endereço de quem a usa",
+        "Nada que um resolvedor comum não visse"
+      ],
+      [
+        "Quem copia a base inteira",
+        "Quantidade, tamanhos, prazos, histórico de cada índice",
+        "Nomes, conteúdo, agrupamento por zona"
+      ]
+    ]
+  },
+  "modos": {
+    "caption": "Modos de leitura",
+    "columns": [
+      "Opção",
+      "Esconde",
+      "De quem",
+      "Hipótese",
+      "Custo"
+    ],
+    "rows": [
+      [
+        "nenhuma",
+        "O nome",
+        "Réplica",
+        "Ela não suspeita do nome",
+        "Baixo"
+      ],
+      [
+        "`--oblivious`",
+        "O endereço",
+        "Réplica e avaliadores",
+        "Relay e gateway não conspiram",
+        "Médio"
+      ],
+      [
+        "`--private=two-server`",
+        "O objeto lido",
+        "Cada réplica",
+        "As duas réplicas não conspiram",
+        "Médio"
+      ],
+      [
+        "`--private`",
+        "O objeto lido",
+        "Qualquer réplica",
+        "Ring-LWE é difícil",
+        "Alto"
+      ],
+      [
+        "réplica própria",
+        "Toda leitura",
+        "Todos",
+        "A máquina é sua",
+        "Espaço para o estado"
+      ]
+    ]
+  },
+  "pir": {
+    "caption": "Leitura privada conforme a base cresce",
+    "columns": [
+      "Objetos",
+      "Modo",
+      "Servidor",
+      "Cliente",
+      "Envio",
+      "Resposta",
+      "Memória extra na réplica"
+    ],
+    "rows": [
+      [
+        "1 mil",
+        "dois servidores",
+        "menos de 0,1 ms em cada",
+        "1,0 ms",
+        "menos de 0,1 KB",
+        "37 KB",
+        "nenhuma"
+      ],
+      [
+        "1 mil",
+        "homomórfico",
+        "75 ms",
+        "27 ms",
+        "706 KB",
+        "74 KB",
+        "17 MB"
+      ],
+      [
+        "10 mil",
+        "dois servidores",
+        "0,3 ms em cada",
+        "2,3 ms",
+        "0,1 KB",
+        "80 KB",
+        "nenhuma"
+      ],
+      [
+        "10 mil",
+        "homomórfico",
+        "274 ms",
+        "30 ms",
+        "930 KB",
+        "148 KB",
+        "134 MB"
+      ],
+      [
+        "100 mil",
+        "dois servidores",
+        "8,1 ms em cada",
+        "3,3 ms",
+        "0,5 KB",
+        "178 KB",
+        "nenhuma"
+      ],
+      [
+        "100 mil",
+        "homomórfico",
+        "1210 ms",
+        "44 ms",
+        "1153 KB",
+        "332 KB",
+        "1208 MB"
+      ]
+    ]
+  },
+  "compromissos": {
+    "caption": "Consequências de cada invasão",
+    "columns": [
+      "O que foi invadido",
+      "O atacante consegue",
+      "O atacante não consegue"
+    ],
+    "rows": [
+      [
+        "Uma réplica, ou todas",
+        "Ver índices lidos, recusar respostas",
+        "Ler nomes, alterar ou forjar respostas"
+      ],
+      [
+        "Até 3 de 7 avaliadores",
+        "Atrasar, deixar de responder",
+        "Ver nomes, testar dicionários sozinho"
+      ],
+      [
+        "4 ou mais avaliadores",
+        "Testar dicionários contra a base, inclusive cópias antigas",
+        "Alterar registros"
+      ],
+      [
+        "1 de 4 validadores",
+        "Nada relevante",
+        "Parar a rede"
+      ],
+      [
+        "2 de 4 validadores",
+        "Parar a rede, ou mostrar histórias divergentes",
+        "Forjar registros"
+      ],
+      [
+        "3 ou mais de 4 validadores",
+        "Omitir, esconder ou ignorar mudanças e revogações",
+        "Forjar um registro sem a chave do titular"
+      ],
+      [
+        "Relay e gateway juntos",
+        "Ligar endereço a índice",
+        "Ler nomes"
+      ],
+      [
+        "Autoridade de registro",
+        "Revogar zonas do seu escopo e certificar outro dono",
+        "Agir fora do seu escopo, ler nomes"
+      ],
+      [
+        "Limiar da governança",
+        "Trocar comitês e autoridades, e com isso tudo o mais",
+        "Fazer isso em segredo: o manifesto é público"
+      ],
+      [
+        "Chave da zona",
+        "Publicar em nome do titular até a revogação",
+        "Mexer em outras zonas"
+      ],
+      [
+        "Computador do usuário",
+        "Tudo o que o usuário vê",
+        "Nada a declarar: está fora do modelo"
+      ]
+    ]
+  },
+  "ensaios": {
+    "caption": "Ataques ensaiados e resultado",
+    "columns": [
+      "Tentativa",
+      "Resultado"
+    ],
+    "rows": [
+      [
+        "Dicionário contra uma cópia da base",
+        "0 de 128 nomes, com o dicionário contendo todos. Contra NSEC3: 128 de 128"
+      ],
+      [
+        "Avaliador que responde errado",
+        "Resposta descartada; o cálculo segue com as demais"
+      ],
+      [
+        "Usar uma credencial válida no nome de outro",
+        "Recusado"
+      ],
+      [
+        "Ser o primeiro a escrever em um nome alheio",
+        "Recusado"
+      ],
+      [
+        "Alterar qualquer campo público, ou reenviar",
+        "Recusado"
+      ],
+      [
+        "Gastar a mesma cota duas vezes",
+        "Recusado"
+      ],
+      [
+        "Duas escritas simultâneas no mesmo nome",
+        "No máximo uma é aceita"
+      ],
+      [
+        "Réplica que finge que o nome não existe",
+        "Mentira detectada"
+      ],
+      [
+        "Réplica que mente em uma leitura homomórfica",
+        "Mentira detectada"
+      ],
+      [
+        "Cópia do estado incompleta ou adulterada",
+        "A réplica nova não a aceita"
+      ],
+      [
+        "Dois estados assinados para a mesma altura",
+        "O cliente para e guarda a evidência"
+      ],
+      [
+        "Derrubar a rede para forçar o DNS comum",
+        "Os nomes migrados dão erro; nenhuma consulta vaza"
+      ],
+      [
+        "Resposta em cache depois de uma mudança ou revogação",
+        "Descartada pela ponte"
+      ],
+      [
+        "Distinguir, pelo volume no relay, nome existente de inexistente",
+        "Igual ao acaso (AUC 0,52, intervalo de 0,42 a 0,63)"
+      ],
+      [
+        "Ligar objetos da mesma zona pelo horário",
+        "Consegue sempre, se publicados de uma vez. Igual ao acaso com atraso aleatório de até 40 s"
+      ]
+    ]
+  },
+  "rtt": {
+    "caption": "Atrasos emulados, ida e volta",
+    "columns": [
+      "Destino",
+      "ms"
+    ],
+    "rows": [
+      [
+        "7 avaliadores",
+        "15, 35, 60, 90, 130, 170, 220"
+      ],
+      [
+        "4 validadores",
+        "30, 90, 150, 210"
+      ],
+      [
+        "2 réplicas",
+        "20, 120"
+      ],
+      [
+        "relay e gateway",
+        "20 e 40"
+      ],
+      [
+        "servidor DNS",
+        "20"
+      ]
+    ]
+  },
+  "latencia": {
+    "caption": "Latência em milissegundos e octetos por consulta",
+    "columns": [
+      "Cenário",
+      "Mediana",
+      "p95",
+      "Octetos"
+    ],
+    "rows": [
+      [
+        "DNSSEC, a frio",
+        "177,7",
+        "196,6",
+        "3.184"
+      ],
+      [
+        "DoH com DNSSEC, a frio",
+        "250,0",
+        "271,5",
+        "5.569"
+      ],
+      [
+        "ORDNS, a frio",
+        "454,9",
+        "715,3",
+        "51.221"
+      ],
+      [
+        "ORDNS oblíquo, a frio",
+        "1181,9",
+        "1586,6",
+        "182.465"
+      ],
+      [
+        "ORDNS com dois servidores, a frio",
+        "619,0",
+        "863,2",
+        "72.997"
+      ],
+      [
+        "ORDNS homomórfico, a frio",
+        "804,3",
+        "1865,4",
+        "703.861"
+      ],
+      [
+        "DNSSEC, nome novo",
+        "175,4",
+        "187,3",
+        "3.184"
+      ],
+      [
+        "DoH com DNSSEC, nome novo",
+        "171,8",
+        "186,3",
+        "3.940"
+      ],
+      [
+        "ORDNS, nome novo",
+        "216,0",
+        "339,2",
+        "13.597"
+      ],
+      [
+        "ORDNS oblíquo, nome novo",
+        "459,4",
+        "828,7",
+        "76.435"
+      ],
+      [
+        "ORDNS com dois servidores, nome novo",
+        "447,2",
+        "640,6",
+        "36.042"
+      ],
+      [
+        "ORDNS homomórfico, nome novo",
+        "671,3",
+        "949,0",
+        "666.205"
+      ],
+      [
+        "Resposta em cache, todos",
+        "0,1 ou menos",
+        "0,2 ou menos",
+        "0"
+      ]
+    ]
+  },
+  "perdas": {
+    "caption": "Consultas a frio com perdas e falhas, em milissegundos",
+    "columns": [
+      "Cenário",
+      "Mediana",
+      "p95",
+      "Falhas"
+    ],
+    "rows": [
+      [
+        "DNSSEC, 1 % de perda",
+        "168,2",
+        "5170,7",
+        "0 %"
+      ],
+      [
+        "ORDNS, 1 % de perda",
+        "496,2",
+        "901,6",
+        "0 %"
+      ],
+      [
+        "DNSSEC, 5 % de perda",
+        "5162,6",
+        "15166,7",
+        "0 %"
+      ],
+      [
+        "ORDNS, 5 % de perda",
+        "703,1",
+        "1443,7",
+        "0 %"
+      ],
+      [
+        "ORDNS sem os 3 avaliadores mais próximos",
+        "576,4",
+        "707,4",
+        "0 %"
+      ],
+      [
+        "ORDNS, também sem 1 validador e 1 réplica",
+        "899,0",
+        "1558,4",
+        "0 %"
+      ],
+      [
+        "ORDNS com só 3 de 7 avaliadores",
+        "nenhuma resposta",
+        "nenhuma resposta",
+        "100 %"
+      ]
+    ]
+  },
+  "vazao": {
+    "caption": "Respostas em cache por núcleo",
+    "columns": [
+      "Servidor",
+      "Consultas por segundo",
+      "Processador por consulta"
+    ],
+    "rows": [
+      [
+        "Ponte ORDNS",
+        "264 a 315 mil",
+        "3,2 a 3,8 µs"
+      ],
+      [
+        "NSD",
+        "274 a 355 mil",
+        "2,8 a 3,6 µs"
+      ],
+      [
+        "Unbound",
+        "168 a 202 mil",
+        "4,9 a 5,9 µs"
+      ]
+    ]
+  },
+  "novos": {
+    "caption": "Nomes nunca vistos, com 4 núcleos para a rede inteira",
+    "columns": [
+      "Consultas simultâneas",
+      "Nomes por segundo",
+      "Latência"
+    ],
+    "rows": [
+      [
+        "1",
+        "559",
+        "1,7 ms (mediana)"
+      ],
+      [
+        "50",
+        "3.545",
+        "13,6 ms (média)"
+      ],
+      [
+        "400",
+        "6.575",
+        "59 ms (média)"
+      ],
+      [
+        "1000",
+        "5.900 a 6.600",
+        "138 ms (média)"
+      ]
+    ]
+  },
+  "propagacao": {
+    "caption": "Do envio à finalidade, em milissegundos, com provas de laboratório",
+    "columns": [
+      "Medida",
+      "Mediana",
+      "p95"
+    ],
+    "rows": [
+      [
+        "Publicação até o recibo, checkpoint a cada 1 s",
+        "1411",
+        "2185"
+      ],
+      [
+        "Publicação até o recibo, checkpoint a cada 5 s",
+        "4155",
+        "5515"
+      ],
+      [
+        "Altura finalizada até cada réplica, checkpoint a cada 5 s",
+        "64",
+        "80"
+      ]
+    ]
+  },
+  "provas": {
+    "caption": "Provas em 4 núcleos, sem placa gráfica",
+    "columns": [
+      "Operação",
+      "Ciclos da máquina virtual",
+      "Tempo de geração",
+      "Verificação",
+      "Tamanho"
+    ],
+    "rows": [
+      [
+        "Revogar",
+        "2,7 milhões",
+        "cerca de 30 min",
+        "18 ms",
+        "223 KB"
+      ],
+      [
+        "Publicar",
+        "cerca de 9,5 milhões",
+        "cerca de 1 h 36 min",
+        "não medida à parte",
+        "não medido à parte"
+      ]
+    ]
+  },
+  "problemas": {
+    "caption": "Problemas comuns",
+    "columns": [
+      "Sintoma",
+      "Causa provável"
+    ],
+    "rows": [
+      [
+        "O nó recusa a rede por causa das provas",
+        "Falta `--insecure-lab-proofs` ou a variável `ORDNS_INSECURE_LAB_PROOFS`"
+      ],
+      [
+        "`STALE_CHECKPOINT`",
+        "A rede parou de finalizar, ou o relógio da máquina está errado"
+      ],
+      [
+        "`UNAVAILABLE` logo depois de subir",
+        "A rede ainda não finalizou a primeira altura. Espere alguns segundos"
+      ],
+      [
+        "O cliente diz que o estado é de outra rede",
+        "Você recriou a rede. Apague o estado do cliente, que fica ao lado do `directory.json`"
+      ],
+      [
+        "`QUOTA_EXHAUSTED`",
+        "A zona gastou as escritas do dia UTC. O padrão é 100"
+      ],
+      [
+        "Endereço em uso",
+        "Outra rede local está rodando. Use `--base-port`"
+      ]
+    ]
+  },
+  "servidores": {
+    "caption": "Servidores que `ordns connect` configura",
+    "columns": [
+      "Servidor",
+      "Versões testadas",
+      "Observação"
+    ],
+    "rows": [
+      [
+        "`unbound`",
+        "1.19.2 e 1.24.2",
+        "Não guarda cópia: a ponte já é o cache"
+      ],
+      [
+        "`bind`",
+        "9.18.39 e 9.20.24",
+        "`validate-except` vai dentro de `options`"
+      ],
+      [
+        "`powerdns`",
+        "Recursor 5.3.5",
+        "Formato YAML, a partir da 5.1"
+      ],
+      [
+        "`powerdns4`",
+        "Recursor 4.9.3",
+        "Formato antigo, até a 5.0"
+      ],
+      [
+        "`knot`",
+        "Resolver 5.7.2",
+        "Não guarda cópia"
+      ],
+      [
+        "`dnsmasq`",
+        "2.91",
+        "Guarda cópia até o TTL"
+      ],
+      [
+        "`coredns`",
+        "1.15.0",
+        "Com `forward`, ou com o plugin"
+      ],
+      [
+        "`resolved`",
+        "não testado",
+        "A configuração é gerada, mas não foi ensaiada"
+      ]
+    ]
+  },
+  "comites": {
+    "caption": "Os comitês",
+    "columns": [
+      "Comitê",
+      "Quantos",
+      "Tolera",
+      "Se passar do limite"
+    ],
+    "rows": [
+      [
+        "Avaliadores",
+        "`n`, com limiar `t`",
+        "Até `t − 1` desonestos e até `n − t` parados",
+        "Perde-se o sigilo do catálogo, ou nomes novos não resolvem"
+      ],
+      [
+        "Validadores",
+        "`3f + 1`",
+        "Até `f` desonestos ou parados",
+        "A rede para ou se divide"
+      ],
+      [
+        "Governança",
+        "Limiar escolhido na fundação",
+        "Menos que o limiar desonestos",
+        "Quem tem o limiar controla a rede"
+      ]
+    ]
+  },
+  "governanca": {
+    "caption": "Comandos `ordns governance`",
+    "columns": [
+      "Comando",
+      "Efeito"
+    ],
+    "rows": [
+      [
+        "`admit-issuer`",
+        "Admite uma autoridade para um escopo. `--succeeds` indica de quem ela herda"
+      ],
+      [
+        "`remove-issuer`",
+        "Remove uma autoridade"
+      ],
+      [
+        "`set-evaluators`",
+        "Põe em vigor o resultado de uma cerimônia"
+      ],
+      [
+        "`set-validators`",
+        "Troca o comitê de validadores"
+      ],
+      [
+        "`set-governance`",
+        "Troca as chaves da própria governança"
+      ],
+      [
+        "`migrate-scope`",
+        "Declara um espaço de nomes servido só pelo ORDNS"
+      ],
+      [
+        "`show`",
+        "Mostra o que uma proposta muda"
+      ],
+      [
+        "`sign`",
+        "Acrescenta assinaturas e envia quando forem suficientes"
+      ]
+    ]
+  },
+  "cmd-usar": {
+    "caption": "Resolver nomes",
+    "columns": [
+      "Comando",
+      "Efeito"
+    ],
+    "rows": [
+      [
+        "`ordns resolve NOME [TIPO]`",
+        "Resolve com verificação completa. O tipo padrão é A"
+      ],
+      [
+        "`ordns stub`",
+        "Atende DNS comum na própria máquina. `--legacy` indica para onde vai o que não migrou"
+      ],
+      [
+        "`ordns bridge`",
+        "Atende DNS comum a outros resolvedores, a partir de uma réplica local"
+      ],
+      [
+        "`ordns connect SERVIDOR`",
+        "Imprime a configuração do servidor DNS para usar a ponte"
+      ],
+      [
+        "`ordns status`",
+        "Mostra o checkpoint verificado e a altura de cada nó"
+      ],
+      [
+        "`ordns cover`",
+        "Gera tráfego de cobertura até ser interrompido"
+      ]
+    ]
+  },
+  "cmd-zona": {
+    "caption": "Comandos `ordns zone`",
+    "columns": [
+      "Comando",
+      "Efeito"
+    ],
+    "rows": [
+      [
+        "`init`",
+        "Cria as chaves e o pedido de credencial. `--recovery` cria também a chave de recuperação"
+      ],
+      [
+        "`install`",
+        "Instala a credencial recebida"
+      ],
+      [
+        "`set`",
+        "Publica todos os registros de um nome"
+      ],
+      [
+        "`delete`",
+        "Publica a remoção de um nome"
+      ],
+      [
+        "`list`",
+        "Lista o inventário local"
+      ],
+      [
+        "`renew`",
+        "Republica o inventário inteiro"
+      ],
+      [
+        "`sync`",
+        "Publica a partir do servidor autoritativo atual"
+      ],
+      [
+        "`recover`",
+        "Prepara a substituição de chaves perdidas ou roubadas"
+      ]
+    ]
+  },
+  "cmd-operar": {
+    "caption": "Nós e redes",
+    "columns": [
+      "Comando",
+      "Efeito"
+    ],
+    "rows": [
+      [
+        "`ordns devnet init`, `ordns devnet run`",
+        "Cria e roda uma rede completa na máquina"
+      ],
+      [
+        "`ordns node-init PAPEL ARQUIVO`",
+        "Cria um nó"
+      ],
+      [
+        "`ordns node ARQUIVO`",
+        "Roda um nó"
+      ],
+      [
+        "`ordns ceremony seat`, `plan`, `run`",
+        "Geração distribuída e renovação da chave dos avaliadores"
+      ],
+      [
+        "`ordns keygen ARQUIVO`",
+        "Cria uma chave Ed25519 e mostra a parte pública"
+      ],
+      [
+        "`ordns found`",
+        "Monta o gênese e o arquivo da rede"
+      ]
+    ]
+  },
+  "cmd-autoridade": {
+    "caption": "Comandos `ordns registrar`",
+    "columns": [
+      "Comando",
+      "Efeito"
+    ],
+    "rows": [
+      [
+        "`init`",
+        "Cria a chave da autoridade"
+      ],
+      [
+        "`issue`",
+        "Emite uma credencial. `--days` e `--quota` definem validade e escritas por dia"
+      ],
+      [
+        "`revoke`",
+        "Revoga as credenciais vigentes de um ápice"
+      ],
+      [
+        "`recover`",
+        "Atende a um pedido de recuperação: revoga as antigas e emite uma nova"
+      ]
+    ]
+  },
+  "opcoes": {
+    "caption": "Opções comuns",
+    "columns": [
+      "Opção",
+      "Efeito"
+    ],
+    "rows": [
+      [
+        "`--directory ARQUIVO`",
+        "Arquivo da rede"
+      ],
+      [
+        "`--oblivious`",
+        "Passa pelo relay e pelo gateway"
+      ],
+      [
+        "`--private`",
+        "Leitura homomórfica"
+      ],
+      [
+        "`--private=two-server`",
+        "Leitura privada com duas réplicas"
+      ],
+      [
+        "`--fresh`",
+        "Ignora respostas já verificadas há pouco"
+      ],
+      [
+        "`--no-cache`",
+        "Não usa o cache local em disco"
+      ],
+      [
+        "`--cache-key ARQUIVO`",
+        "Chave do cache cifrado, de preferência em outro volume"
+      ],
+      [
+        "`--state ARQUIVO`",
+        "Onde guardar o último estado visto, para detectar retrocesso"
+      ],
+      [
+        "`--max-delay SEGUNDOS`",
+        "Atrasa envios por um tempo aleatório até este"
+      ],
+      [
+        "`--insecure-lab-proofs`",
+        "Aceita provas forjáveis. Só para laboratório"
+      ]
+    ]
+  },
+  "variaveis": {
+    "caption": "Variáveis de ambiente",
+    "columns": [
+      "Variável",
+      "Efeito"
+    ],
+    "rows": [
+      [
+        "`ORDNS_DIRECTORY`",
+        "Igual a `--directory`"
+      ],
+      [
+        "`ORDNS_PRIVATE`",
+        "Igual a `--private`"
+      ],
+      [
+        "`ORDNS_INSECURE_LAB_PROOFS`",
+        "Igual a `--insecure-lab-proofs`"
+      ],
+      [
+        "`ORDNS_PASSPHRASE`",
+        "Senha que cifra os arquivos secretos"
+      ],
+      [
+        "`RUST_LOG`",
+        "Nível de detalhe das mensagens, como `info` ou `debug`"
+      ]
+    ]
+  },
+  "pronto": {
+    "caption": "O que funciona hoje",
+    "columns": [
+      "Parte",
+      "Situação"
+    ],
+    "rows": [
+      [
+        "Publicar, resolver, negar, remover, revogar, transferir",
+        "Funciona"
+      ],
+      [
+        "Consenso, réplicas, recuperação do disco e por cópia do estado",
+        "Funciona"
+      ],
+      [
+        "Provas de conhecimento zero reais",
+        "Funcionam, lentas"
+      ],
+      [
+        "Leitura por relay, com dois servidores e homomórfica",
+        "Funciona"
+      ],
+      [
+        "Cerimônia distribuída, renovação de parcelas, troca de chave",
+        "Funciona"
+      ],
+      [
+        "Governança por limiar",
+        "Funciona"
+      ],
+      [
+        "Ponte para DNS comum e cache",
+        "Funciona"
+      ],
+      [
+        "Publicação a partir do servidor DNS atual",
+        "Funciona"
+      ],
+      [
+        "Plugin de CoreDNS",
+        "Funciona"
+      ]
+    ]
+  }
+}

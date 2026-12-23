@@ -1,0 +1,50 @@
+Documentos em que o ORDNS se apoia ou com os quais dialoga.
+
+# DNS
+
+- [RFC 1034](https://www.rfc-editor.org/rfc/rfc1034): conceitos do DNS.
+- [RFC 1035](https://www.rfc-editor.org/rfc/rfc1035): implementação e formato das mensagens.
+- [RFC 4033](https://www.rfc-editor.org/rfc/rfc4033): introdução ao DNSSEC.
+- [RFC 5155](https://www.rfc-editor.org/rfc/rfc5155): NSEC3.
+- [RFC 9276](https://www.rfc-editor.org/rfc/rfc9276): recomendações para os parâmetros do NSEC3.
+- [RFC 5936](https://www.rfc-editor.org/rfc/rfc5936): transferência de zona.
+- [RFC 8945](https://www.rfc-editor.org/rfc/rfc8945): TSIG.
+- [RFC 5890](https://www.rfc-editor.org/rfc/rfc5890): nomes internacionalizados.
+
+# Privacidade nas consultas
+
+- [RFC 7858](https://www.rfc-editor.org/rfc/rfc7858): DNS sobre TLS.
+- [RFC 8484](https://www.rfc-editor.org/rfc/rfc8484): DNS sobre HTTPS.
+- [RFC 9250](https://www.rfc-editor.org/rfc/rfc9250): DNS sobre QUIC.
+- [RFC 9230](https://www.rfc-editor.org/rfc/rfc9230): Oblivious DNS over HTTPS.
+- [RFC 9156](https://www.rfc-editor.org/rfc/rfc9156): minimização de consultas.
+- [RFC 9458](https://www.rfc-editor.org/rfc/rfc9458): Oblivious HTTP.
+- [RFC 9576](https://www.rfc-editor.org/rfc/rfc9576): arquitetura do Privacy Pass.
+
+# Outros sistemas de nomes
+
+- [RFC 9498](https://www.rfc-editor.org/rfc/rfc9498): GNU Name System.
+- S. Goldberg e outros, NSEC5: Provably Preventing DNSSEC Zone Enumeration, NDSS 2015.
+
+# Criptografia
+
+- [RFC 9497](https://www.rfc-editor.org/rfc/rfc9497): funções pseudoaleatórias oblíquas.
+- [RFC 9496](https://www.rfc-editor.org/rfc/rfc9496): ristretto255.
+- [RFC 9380](https://www.rfc-editor.org/rfc/rfc9380): como levar dados a pontos de uma curva.
+- [RFC 5869](https://www.rfc-editor.org/rfc/rfc5869): HKDF.
+- [RFC 8032](https://www.rfc-editor.org/rfc/rfc8032): Ed25519.
+- [RFC 8452](https://www.rfc-editor.org/rfc/rfc8452): AES-GCM-SIV.
+- [RFC 8949](https://www.rfc-editor.org/rfc/rfc8949): CBOR.
+- [ePrint 2024/1455](https://eprint.iacr.org/2024/1455): Threshold PAKE with Security against Compromise of all Servers.
+- [ePrint 2017/1142](https://eprint.iacr.org/2017/1142): SealPIR.
+- B. Chor, O. Goldreich, E. Kushilevitz e M. Sudan, Private Information Retrieval, FOCS 1995.
+
+# Consenso, histórico e transporte
+
+- M. Yin e outros, HotStuff: BFT Consensus with Linearity and Responsiveness, PODC 2019.
+- [RFC 9162](https://www.rfc-editor.org/rfc/rfc9162): transparência de certificados.
+- [RFC 9000](https://www.rfc-editor.org/rfc/rfc9000): QUIC.
+
+# Do próprio projeto
+
+- ORNS: Resolução de Nomes com Replicação Oblíqua e Estado Verificável, especificação de pesquisa 0.1, 21 de dezembro de 2026. Não foi submetida a revisão por pares.

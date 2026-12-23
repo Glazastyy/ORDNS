@@ -1,0 +1,77 @@
+Um sistema de segurança que só lista virtudes não merece confiança. Esta página diz contra quem o ORDNS se protege, o que acontece quando cada parte falha, o que foi testado e o que está em aberto.
+
+**Nada aqui foi auditado por terceiros.** As propriedades abaixo são o objetivo do desenho e foram exercitadas em testes. Não são garantias demonstradas.
+
+# Contra quem
+
+O adversário considerado pode:
+
+- operar quantas réplicas quiser, copiar toda a base e todo o histórico;
+- atrasar, omitir, repetir e adulterar mensagens;
+- consultar nomes pela rede, como qualquer usuário;
+- ser dono de zonas legítimas e tentar usá-las para mexer nas dos outros;
+- controlar até `f` de `3f + 1` validadores;
+- controlar menos de `t` avaliadores na mesma época.
+
+O desenho **não** se protege contra quem observa a rede inteira, contra decisões da autoridade de registro dentro da sua competência, nem contra a invasão do computador do usuário ou do titular.
+
+# O que se pretende garantir
+
+- **Sigilo do catálogo.** Quem tem a base não consegue testar nomes sem a ajuda dos avaliadores.
+- **Separação.** Dois objetos da mesma zona não podem ser ligados pelos dados publicados. Pelo horário, talvez.
+- **Autoridade.** Só quem tem credencial válida para um nome consegue alterá-lo.
+- **Integridade e negação.** Uma réplica não consegue alterar um registro nem fingir que ele não existe.
+- **Frescor.** Um cliente não aceita estado mais velho que 60 segundos, nem anterior ao último que viu.
+- **Disponibilidade.** O sistema segue funcionando com parte dos operadores fora do ar.
+
+# Se cada parte for comprometida
+
+{table:compromissos}
+
+# Os comitês são o ponto mais importante
+
+A matemática supõe que os avaliadores não se juntem. Quem garante isso é a escolha de quem opera cada um. Sete avaliadores na mesma empresa, na mesma nuvem ou sob a mesma ordem judicial valem por um.
+
+Um bom comitê tem organizações com interesses diferentes, em jurisdições diferentes, com software de base e provedores diferentes. O mesmo vale para os validadores. A renovação periódica das parcelas ajuda: quem rouba três hoje e uma daqui a um mês não junta quatro da mesma época.
+
+Se quatro parcelas da mesma época vazarem, o sigilo do catálogo **já copiado** se perde para sempre. Trocar a chave protege só o que for publicado depois.
+
+# Ataques ensaiados
+
+{table:ensaios}
+
+Cada linha corresponde a testes automáticos que rodam a cada mudança do código, a uma medição ou a ambos.
+
+# Limites conhecidos
+
+**Provas lentas e revogações.** Uma prova é ancorada em um estado recente e deixa de valer se a lista de revogações mudar antes de ela chegar. Se gerar a prova leva mais de uma hora e há várias revogações por dia em toda a rede, um publicador pode ser obrigado a recomeçar repetidamente. Em uma rede grande isso seria grave. Provas mais rápidas atenuam, e a solução correta exige mudar a relação provada.
+
+**Adivinhação pela rede.** Quem tem tempo, dinheiro e muitos endereços pode testar nomes previsíveis nos avaliadores. O limite de ritmo encarece, não impede.
+
+**Nomes novos em massa.** Pedir milhões de subdomínios aleatórios força trabalho nos avaliadores. O limite por origem contém o ataque, mas também pode atingir quem compartilha o endereço com o atacante.
+
+**Falha seletiva.** Uma réplica pode recusar índices escolhidos. O cliente procura outra, mas se todas as réplicas ao alcance conspirarem, o resultado é um erro. Nunca é uma resposta falsa.
+
+**Cliente novo e isolado.** Um cliente que nunca viu a rede e só alcança nós de um atacante não consegue ser enganado sobre o conteúdo, mas pode receber um estado de até 60 segundos atrás. Se o atacante também controlar o relógio do cliente, mais velho ainda.
+
+**O arquivo inicial.** Toda a confiança começa no `directory.json`. Quem o troca troca a rede inteira. Ele precisa chegar por um meio confiável.
+
+**Chaves em arquivos.** Não há suporte a módulos de hardware. Os arquivos são criados com acesso só do dono e podem ser cifrados por senha.
+
+**Cerimônias que recomeçam.** Um participante desonesto é identificado, mas a cerimônia recomeça sem ele.
+
+**Computadores quânticos.** Não há resistência. Veja [Criptografia](page:criptografia#computadores-quanticos).
+
+# O que falta demonstrar
+
+- Uma redução de segurança para a função pseudoaleatória com limiar, contra adversários ativos e adaptativos.
+- Uma demonstração de que a relação provada captura exatamente a autorização pretendida.
+- Uma análise formal do vazamento por metadados.
+
+# Dependências
+
+O projeto usa bibliotecas criptográficas conhecidas, em vez de implementações próprias das primitivas, e verificações automáticas de falhas publicadas nelas. As exceções, falhas conhecidas em partes do código que não são alcançadas, são listadas com o motivo de cada uma.
+
+# Encontrou uma falha?
+
+Relate de forma privada a quem mantém o repositório, com os passos para reproduzir, antes de publicar.

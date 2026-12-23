@@ -1,0 +1,71 @@
+Várias tecnologias melhoram a segurança ou a privacidade dos nomes. Elas protegem coisas diferentes, e várias podem ser combinadas. Esta página tenta ser justa com cada uma, inclusive dizendo onde são melhores que o ORDNS.
+
+# Visão geral
+
+{table:comparacao}
+
+"Parcial" quer dizer que depende da configuração ou que só protege contra parte dos observadores. A tabela resume; os motivos estão abaixo.
+
+# DNS tradicional
+
+É rápido, universal e conhecido. Tem quatro décadas de operação e ferramentas para tudo. Não autentica respostas nem esconde nada de quem hospeda. O ORDNS não chega perto da maturidade dele e não pretende substituí-lo em todos os usos.
+
+# DNSSEC
+
+Assina os dados na origem, e o resolvedor confere a cadeia de assinaturas a partir da raiz. Resolve bem a autenticidade e é uma norma aberta com implementação ampla.
+
+Não esconde o conteúdo. O NSEC permite listar a zona, e o NSEC3 dificulta mas cede a dicionários. Há a opção de assinar negações na hora, com registros sintéticos que não revelam vizinhos, mas isso exige pôr uma chave de assinatura em cada servidor exposto. O operador do servidor continua vendo a zona.
+
+O ORDNS também assina na origem. A diferença é que as negações são provadas contra um estado comum, sem chave no servidor e sem revelar nomes, e quem armazena não lê o conteúdo.
+
+# NSEC5
+
+Proposta acadêmica que usa uma função pseudoaleatória verificável para negar nomes sem permitir a listagem fora de linha. Os autores mostraram que alguma chave secreta precisa ficar no servidor para isso funcionar, desde que se queira também proteção contra servidores desonestos. É um parente próximo da ideia central do ORDNS. A diferença é onde a chave vive: no NSEC5, em cada servidor da zona; aqui, repartida entre avaliadores independentes, uma só para todas as zonas. E o NSEC5 não esconde a zona do próprio servidor.
+
+# DoT, DoH e DoQ
+
+DNS sobre TLS, sobre HTTPS e sobre QUIC cifram o trecho entre o usuário e o resolvedor. São maduros, rápidos e fáceis de usar. Protegem contra quem observa a rede local. O resolvedor vê tudo.
+
+São complementares ao ORDNS. Um usuário pode chegar por DoH a um resolvedor que usa a ponte.
+
+# Oblivious DoH
+
+Põe um intermediário entre o usuário e o resolvedor: um conhece o endereço, o outro conhece a pergunta. Se os dois não conspiram, ninguém liga as duas coisas. O ORDNS usa a mesma ideia, com HTTP oblíquo, no caminho com relay. O que muda é a outra ponta: no ODoH o resolvedor lê a pergunta em claro, e no ORDNS a réplica vê apenas um índice opaco, ou nem isso.
+
+# Minimização de consultas
+
+O resolvedor pergunta a cada nível da hierarquia só o necessário. É barata, amplamente usada e reduz o que a raiz e os domínios de topo ficam sabendo. Não muda o que o servidor da própria zona vê.
+
+# GNU Name System
+
+O GNS é o sistema em uso mais parecido em objetivo: registros cifrados, consultas que não revelam o nome a quem armazena, e uma tabela distribuída entre pares. É especificado em uma RFC e merece ser conhecido.
+
+As diferenças principais são três. No GNS cada zona é identificada por uma chave pública, e o espaço de nomes global parte de escolhas locais de cada usuário, sem uma raiz obrigatória; o ORDNS mantém a hierarquia atual e suas autoridades. No GNS, quem conhece a chave pública de uma zona, que é informação necessária para resolvê-la, pode testar nomes contra os blocos que consegue obter; no ORDNS, testar exige os avaliadores. E no GNS os blocos ficam espalhados em uma tabela distribuída, enquanto no ORDNS toda réplica tem tudo e prova o que falta.
+
+Em troca, o GNS dispensa comitês e provas pesadas, e não depende de nenhuma autoridade.
+
+# Namecoin, ENS, Handshake
+
+Nomes registrados em blockchain. Resolvem a independência de autoridades: ninguém pode tirar um nome de você sem a sua chave. Também ninguém pode devolvê-lo se você a perder. O registro é público, com histórico completo e permanente, então o catálogo fica exposto. Em alguns, subnomes e registros ficam fora da cadeia, com propriedades próprias.
+
+O ORDNS não oferece independência de autoridades, de propósito. Oferece confidencialidade do catálogo, que esses sistemas não têm como objetivo.
+
+# Usar um resolvedor próprio
+
+Rodar um Unbound em casa tira do caminho o resolvedor de terceiros. É uma boa medida, barata e disponível hoje. As consultas passam a sair do seu endereço direto para os servidores de cada zona, que veem você e a pergunta. Não muda o armazenamento.
+
+# VPN e Tor
+
+Escondem o seu endereço e o tráfego de parte dos observadores, para qualquer protocolo, não só nomes. O Tor é a escolha certa para quem precisa de anonimato forte. Não mudam quem lê a zona. Podem ser combinados com o ORDNS.
+
+# DNS com visões separadas
+
+Muitas empresas mantêm uma zona interna e outra pública. Funciona bem para nomes que só gente de dentro usa, e dispensa tudo o que este projeto propõe. O ORDNS faz sentido quando o nome precisa ser resolvido por quem está fora, mas a lista não deve ser entregue a quem hospeda.
+
+# Onde o ORDNS é pior
+
+- **Maturidade.** Todas as opções acima, exceto o NSEC5, têm uso real. O ORDNS não tem.
+- **Latência de um nome novo.** Exige os avaliadores.
+- **Custo de publicação.** Nenhuma outra opção pede uma prova de conhecimento zero.
+- **Tipos de registro.** Só cinco, por enquanto.
+- **Partes móveis.** Avaliadores, validadores, réplicas, relays e governança são mais coisas para operar e para falhar.

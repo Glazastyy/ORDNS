@@ -1,0 +1,108 @@
+Não é preciso trocar os seus servidores. Há duas peças, e cada uma serve sozinha: uma para quem **resolve** nomes e outra para quem **publica**.
+
+    quem publica                                     quem resolve
+
+    BIND, NSD, Knot,                                 Unbound, BIND,
+    PowerDNS                                         PowerDNS, CoreDNS
+        │                                                ▲
+        │ transferência de zona                          │ DNS comum
+        ▼                                                │
+    ordns zone sync  ───▶  rede ORDNS  ───▶  ordns bridge
+
+Só os escopos que a governança da rede declarou migrados passam pelo ORDNS. O resto continua onde estava.
+
+# Para quem opera um resolvedor
+
+**1. Rode a ponte** ao lado do resolvedor. Ela mantém uma réplica verificada, usa apenas conexões de saída e fala DNS comum.
+
+    ordns bridge --listen 127.0.0.1:5300 --directory directory.json
+
+**2. Gere a configuração** para o seu servidor e inclua-a na que já existe.
+
+    ordns connect unbound
+
+{table:servidores}
+
+# O que a ponte garante
+
+- Cada resposta foi verificada contra o estado assinado da rede.
+- Respostas em cache são descartadas quando deixam de ser verdade.
+- Se a ponte não tem um estado recente, responde `SERVFAIL`.
+- Um nome de escopo migrado nunca é procurado no DNS comum.
+
+# O que a ponte não garante
+
+- Quem opera a ponte vê as consultas.
+- Entre a ponte e o resolvedor não há autenticação. Deixe os dois na mesma máquina ou em uma rede confiável. Para escutar fora do endereço local é preciso pedir com `--public`.
+- O usuário final confia no resolvedor, como hoje. A verificação de ponta a ponta só existe quando o cliente ORDNS roda na máquina dele.
+
+# Por que o DNSSEC é desligado nesses escopos
+
+A configuração gerada marca os escopos migrados como não assinados. A ponte confere tudo por outro caminho, mas não tem as chaves DNSSEC da zona pai, e um resolvedor validante exigiria assinaturas que não existem. A exceção vale só para esses escopos.
+
+# Cache e TTL
+
+Unbound e Knot são configurados para não guardar cópia, porque a ponte já é o cache. BIND, PowerDNS e dnsmasq guardam, e nesses uma revogação só chega aos usuários quando a cópia vence. Use `--max-ttl 30` para limitar a espera.
+
+`--answers` e `--names` limitam a memória da ponte. Para ver o que está acontecendo:
+
+    dig @127.0.0.1 -p 5300 CH TXT stats.ordns.
+    dig @127.0.0.1 -p 5300 CH TXT scopes.ordns.
+
+# Plugin para CoreDNS
+
+Descobre sozinho, na ponte, quais escopos migraram, e acompanha as mudanças.
+
+    .:53 {
+        ordns 127.0.0.1:5300
+        forward . 1.1.1.1
+        cache
+    }
+
+Enquanto a lista de escopos não for conhecida, ele responde `SERVFAIL` a tudo, para não mandar um nome migrado ao lugar errado.
+
+# Para quem publica uma zona
+
+O servidor atual continua sendo o lugar onde a zona é editada. Para ele, o ORDNS é mais um secundário.
+
+    ordns zone init empresa.json empresa.example
+    ordns zone sync empresa.json --from 192.0.2.53:53 --tsig chave.txt --dry-run
+    ordns zone sync empresa.json --from 192.0.2.53:53 --tsig chave.txt --every 300 --notify 0.0.0.0:5353
+
+Entre o primeiro e o segundo comando, a autoridade de registro emite a credencial, como em [Começar](page:comecar#obter-uma-zona).
+
+No BIND, basta permitir a transferência e o aviso:
+
+    key xfer { algorithm hmac-sha256; secret "..."; };
+    zone "empresa.example" {
+        type primary;
+        file "empresa.zone";
+        allow-transfer { key xfer; };
+        also-notify { 198.51.100.7 port 5353; };
+    };
+
+O arquivo `chave.txt` contém `hmac-sha256:xfer:` seguido do mesmo segredo.
+
+# Cuidados na sincronização
+
+- Só as diferenças são publicadas, e o que está perto de vencer é renovado.
+- O que não cabe no perfil atual, como SRV, CAA e curingas, é listado e **impede** a publicação. Sem isso, os resolvedores passariam a ouvir que esses nomes não existem. `--partial` aceita a perda.
+- Se mais da metade dos nomes sumir de uma vez, a sincronização para. `--allow-shrink` libera.
+- Sem `--tsig`, quem controla o caminho até o servidor controla a zona.
+- Se a zona também continua pública no DNS comum, o catálogo não está protegido.
+
+# Delegação pública
+
+Quem administra a zona pai pode delegar um escopo a pontes públicas, com registros NS comuns. Aí qualquer resolvedor do mundo chega ao ORDNS sem configurar nada:
+
+    ordns bridge --public --ns ns1.exemplo --ns ns2.exemplo
+
+O usuário passa a confiar na ponte, como hoje confia em um servidor autoritativo, e a delegação não pode ser assinada com DNSSEC.
+
+# Um roteiro prudente
+
+1. Suba a rede local e o ensaio completo em uma máquina de teste.
+2. Escolha uma zona sem importância e sincronize com `--dry-run`. Veja o que não cabe.
+3. Ligue a ponte a um resolvedor de teste.
+4. Derrube a ponte de propósito e veja o que os usuários veriam.
+5. Só então pense em nomes de verdade, sabendo que o projeto não foi auditado.

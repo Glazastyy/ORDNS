@@ -1,0 +1,41 @@
+Referência do programa `ordns`. Todo comando aceita `--help`, com a lista completa de opções da versão instalada.
+
+# Usar
+
+{table:cmd-usar}
+
+# Publicar
+
+{table:cmd-zona}
+
+# Operar
+
+{table:cmd-operar}
+
+# Autoridade de registro
+
+{table:cmd-autoridade}
+
+# Governança
+
+{table:governanca}
+
+# Opções comuns
+
+Valem para os comandos que falam com a rede.
+
+{table:opcoes}
+
+# Variáveis de ambiente
+
+{table:variaveis}
+
+# Formato dos registros
+
+Em `ordns zone set`, cada registro é um texto com tipo, TTL e valor:
+
+    "A 300 192.0.2.10"
+    "AAAA 300 2001:db8::10"
+    "CNAME 300 api.empresa.example"
+    "MX 3600 10 correio.empresa.example"
+    "TXT 60 qualquer texto"

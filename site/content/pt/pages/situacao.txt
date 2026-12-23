@@ -1,0 +1,49 @@
+Retrato honesto do projeto. Versão 0.1, experimental.
+
+# O que está pronto
+
+{table:pronto}
+
+# O que foi testado, e como
+
+- **De ponta a ponta com provas reais.** Publicar, finalizar, resolver, provar uma ausência, revogar e receber `REVOKED`. A revogação foi feita em uma segunda execução, sobre a mesma rede reaberta do disco.
+- **Com servidores de terceiros.** Unbound, BIND, PowerDNS, Knot, dnsmasq e CoreDNS, com o programa verdadeiro de cada um. O trecho para systemd-resolved é gerado, mas não foi testado.
+- **Transferências grandes.** Uma zona de 100 mil nomes lida do BIND e do NSD, sem publicá-la.
+- **Rede sem confiança mútua.** Cerimônia distribuída, fundação, renovação de parcelas e recuperação de zona.
+- **Ataques.** A lista está em [Segurança e limites](page:seguranca#ataques-ensaiados).
+- **Vetores da RFC 9497,** para a função pseudoaleatória.
+
+Tudo isso em uma máquina só, com rede local ou emulada.
+
+# O que não está pronto
+
+- Auditoria externa: nenhuma.
+- Demonstrações formais: pendentes para a função com limiar e para a relação provada.
+- Uso real: nenhum. Não há rede pública.
+- Provas rápidas: publicar leva mais de uma hora em 4 núcleos. Placa gráfica não foi testada.
+- Tipos além de A, AAAA, CNAME, MX e TXT.
+- Módulos de hardware para chaves.
+- Interface gráfica, aplicativo ou extensão de navegador.
+- Abertura do código ao público.
+
+# O caminho provável
+
+A ordem importa mais que as datas, e por isso não há datas.
+
+1. **Piloto pequeno em servidores de verdade,** em lugares diferentes, com provas reais. Mostra o que a rede emulada esconde.
+2. **Provas mais rápidas.** Placa gráfica primeiro; depois, reduzir o que é provado e tratar a corrida com as revogações.
+3. **Revisão externa** da especificação, antes de qualquer promessa.
+4. **Abertura do código,** se ainda não tiver ocorrido, com os vetores de teste, para permitir outras implementações.
+5. **Mais tipos de registro,** começando por SRV, CAA e nomes com sublinhado, necessários para correio e certificados.
+6. **Auditoria do código.**
+7. **Só então** discutir uso em produção.
+
+# O que faria o projeto mudar de rumo
+
+- Uma falha na construção com limiar que não possa ser corrigida.
+- A conclusão de que provas não ficam rápidas o bastante para o uso cotidiano. O sistema ainda serviria para zonas que mudam pouco.
+- A falta de organizações independentes dispostas a operar os comitês. Sem elas, a matemática não ajuda.
+
+# Contribuir
+
+As contribuições mais úteis agora não são código: são críticas ao modelo de ameaças, tentativas de quebrar a construção com limiar, análise dos metadados que vazam e relatos de quem opera DNS sobre o que tornaria isto inviável na prática.

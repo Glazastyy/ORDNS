@@ -1,0 +1,137 @@
+Altura
+:: Número de ordem de um estado finalizado da rede. Cresce de um em um.
+
+Ápice
+:: O nome no topo de uma zona, como `empresa.example`.
+
+Autoridade de registro
+:: Quem atesta que alguém é titular de um domínio. Emite e revoga credenciais.
+
+Avaliador
+:: Operador que guarda uma parcela da chave global e ajuda a calcular índices sem ver os nomes.
+
+AXFR
+:: Transferência completa de uma zona entre servidores DNS.
+
+Balde
+:: Trecho da base lido de uma vez nos modos privados. É uma subárvore do mapa autenticado.
+
+Bizantino
+:: Diz-se de um participante que pode se comportar de qualquer maneira, inclusive mentir. Um sistema tolerante a falhas bizantinas funciona apesar de alguns deles.
+
+CBOR
+:: Formato binário de dados. A forma determinística garante uma única representação para cada valor.
+
+Checkpoint
+:: Resumo do estado em uma altura, assinado por mais de dois terços dos validadores.
+
+Conhecimento zero
+:: Propriedade de uma prova que convence de que algo é verdade sem revelar por quê.
+
+Cota
+:: Número de escritas por dia que uma credencial permite.
+
+Credencial
+:: Documento assinado pela autoridade que liga uma chave a uma zona. No código, `Grant`.
+
+DLEQ
+:: Prova de que dois pares de pontos têm o mesmo expoente secreto. Mostra que o avaliador usou a parcela certa.
+
+DNSSEC
+:: Extensão do DNS que assina os registros.
+
+DoH e DoT
+:: DNS transportado sobre HTTPS e sobre TLS.
+
+Envelope
+:: O objeto cifrado como aparece na rede: índice, versão, prazo, texto cifrado e resumo da prova.
+
+Escopo migrado
+:: Espaço de nomes que a governança declarou servido somente pelo ORDNS.
+
+Finalidade
+:: Garantia de que uma mudança confirmada não será desfeita.
+
+Gateway
+:: No modo oblíquo, quem abre o pacote e fala com a rede, sem saber de quem veio.
+
+Geração
+:: Número da chave global dos avaliadores. Muda apenas quando a própria chave muda.
+
+Governança
+:: Conjunto de chaves que, por limiar, altera a configuração da rede.
+
+Homomórfica
+:: Criptografia que permite calcular sobre dados cifrados sem decifrá-los.
+
+Índice opaco
+:: Número de 256 bits que localiza um objeto e não revela o nome.
+
+Limiar
+:: Quantidade mínima de participantes necessária para uma operação. Escreve-se `t`.
+
+Manifesto
+:: Configuração assinada da rede: comitês, autoridades, escopos e parâmetros.
+
+Marcador
+:: Valor de uso único que comprova o gasto de uma unidade de cota sem identificar a zona. Em inglês, nullifier.
+
+Merkle, árvore de
+:: Estrutura que resume muitos dados em um único valor e permite provar que um dado está, ou não está, entre eles.
+
+NODATA
+:: Resposta de que o nome existe, mas não tem registros do tipo pedido.
+
+NXDOMAIN
+:: Resposta de que o nome não existe.
+
+Oblíquo
+:: Diz-se de quem executa uma tarefa sem ficar sabendo sobre o que ela é.
+
+OHTTP
+:: HTTP oblíquo. Separa quem conhece o endereço de quem conhece o conteúdo.
+
+Parcela
+:: Pedaço da chave global guardado por um avaliador.
+
+PIR
+:: Recuperação privada de informação: ler um item de um banco sem revelar qual.
+
+Ponte
+:: Programa que mantém uma réplica local e atende DNS comum.
+
+Relay
+:: Intermediário que conhece o endereço do cliente e não lê o que transporta.
+
+Réplica
+:: Nó que guarda uma cópia integral do estado e responde a consultas.
+
+Revogação
+:: Anulação de uma credencial antes do prazo.
+
+ristretto255
+:: Grupo de curva elíptica usado pela função pseudoaleatória.
+
+Stub
+:: Resolvedor local que atende os programas da própria máquina.
+
+Titular
+:: Quem controla uma zona. Também chamado de publicador.
+
+TSIG
+:: Assinatura com chave compartilhada para mensagens entre servidores DNS.
+
+TTL
+:: Tempo durante o qual uma resposta pode ser guardada em cache.
+
+tVOPRF
+:: Função pseudoaleatória oblíqua e verificável com limiar. É como o nome vira índice.
+
+Validador
+:: Operador que confere mudanças, decide a ordem delas e assina checkpoints.
+
+zkVM
+:: Máquina virtual que produz uma prova de que um programa foi executado corretamente.
+
+Zona
+:: Parte do espaço de nomes sob um mesmo titular.

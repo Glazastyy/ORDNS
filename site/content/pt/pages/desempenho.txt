@@ -1,0 +1,92 @@
+As medições abaixo servem para comparar escolhas e encontrar defeitos. Não provam que o ORDNS é melhor nem que está pronto. O método vem junto, para que possam ser repetidas e contestadas.
+
+# Resumo
+
+- **Resposta que já está na ponte:** tão rápida quanto a de servidores DNS conhecidos.
+- **Nome nunca visto:** mais lento que o DNS, por exigir uma ida aos avaliadores.
+- **Primeira consulta de um cliente novo:** duas a três vezes mais lenta.
+- **Leitura privada:** de um pouco a muito mais lenta, conforme o modo.
+- **Publicar com prova real:** muito lento.
+
+# Como foi medido
+
+Uma máquina virtual com 4 núcleos Intel Xeon a 2,3 GHz e 15 GB de memória, sem placa gráfica. Clientes, os 15 nós e o servidor DNS de comparação dividem essa máquina.
+
+Para a latência, a rede é emulada: um intermediário atrasa, descarta e conta os octetos de cada ligação. Os atrasos de ida e volta são:
+
+{table:rtt}
+
+O DNS de comparação serve os mesmos nomes, assinados, em duas zonas encadeadas, a partir de **um servidor próximo que já conhece tudo**. É uma condição favorável a ele: não há recursão pela internet. Do lado do ORDNS, foram usadas provas de laboratório, que não afetam leituras.
+
+# Latência
+
+{table:latencia}
+
+"A frio" é um cliente que acabou de abrir e não conhece nada. "Nome novo" é um cliente já conectado que pergunta por um nome inédito. Mediana é o valor que metade das consultas não ultrapassa, e p95 é o que 95 em cada 100 não ultrapassam.
+
+O custo do ORDNS é sobretudo **geográfico**. São necessárias quatro respostas de avaliadores, e a quarta vem do que está a 90 ms. Avaliadores mais próximos dariam números melhores e, provavelmente, menos independência entre eles. É uma escolha, não um acidente.
+
+# Quando a rede perde pacotes
+
+{table:perdas}
+
+Os degraus de 5 segundos do DNS vêm do cliente usado na comparação, que espera esse tempo antes de repetir. Outros clientes são mais ágeis. O QUIC, que o ORDNS usa, recupera perdas mais cedo.
+
+Com três avaliadores dos sete fora do ar, tudo segue funcionando. Com quatro fora, nenhum nome novo resolve, como deve ser.
+
+# A ponte sob carga
+
+Cada servidor preso a um único núcleo, com perguntas repetidas sobre 20 nomes:
+
+{table:vazao}
+
+Nomes **nunca vistos**, com a rede inteira dividindo os 4 núcleos e sem atraso de rede:
+
+{table:novos}
+
+Os avaliadores fazem de fato uma operação de curva elíptica por nome novo. Agrupar até 64 nomes sob uma única prova multiplicou a vazão por cerca de 12. Em uma rede real, soma-se o tempo de ida e volta até os avaliadores.
+
+Esse custo é pago **uma vez por nome**, não a cada TTL. A ponte lembra o material do nome enquanto houver espaço e a chave global não mudar.
+
+# Cache
+
+A ponte guarda respostas prontas para envio e as descarta quando **deixam de ser verdade**: o registro mudou, foi removido, foi criado, a credencial foi revogada, a configuração mudou. Não é preciso esperar o TTL vencer. Se a ponte perde contato com a rede e o estado passa da idade máxima, ela responde com erro em vez de servir dado velho.
+
+Resolvedores à frente da ponte que mantêm cache próprio continuam presos ao TTL.
+
+# Quanto demora para uma mudança valer
+
+{table:propagacao}
+
+Isto é o tempo da rede, depois que a prova está pronta.
+
+# Provas reais
+
+{table:provas}
+
+São tempos pessimistas: a máquina também compilava e testava outras coisas. Mesmo assim, a ordem de grandeza é essa. Gerar provas em minutos pede uma placa gráfica ou um serviço dedicado, o que ainda não foi testado.
+
+**Verificar** é rápido, cerca de 18 ms, e é tudo o que os demais nós precisam fazer.
+
+# Leituras privadas
+
+{table:pir}
+
+# Serviria para um resolvedor mundial?
+
+Para o caminho comum, o das respostas em cache, a conta fecha: cada núcleo responde a centenas de milhares de consultas por segundo, e pontes não dependem umas das outras.
+
+O que não está resolvido para esse porte:
+
+- a enxurrada constante de nomes inéditos, que teria de ser negociada com os avaliadores;
+- o estado completo em cada ponte, exercitado com milhares de objetos, e não com centenas de milhões;
+- o teto de publicações da rede, descrito em [Arquitetura](page:arquitetura#escala);
+- tudo o que só aparece com tráfego real.
+
+# O que não foi medido
+
+- Uma rede verdadeira, com clientes e nós espalhados.
+- Bases com mais de 100 mil objetos.
+- Vazamento de segredos em memória.
+- Diferenças de tempo como canal lateral no relay.
+- Geração de provas com placa gráfica.

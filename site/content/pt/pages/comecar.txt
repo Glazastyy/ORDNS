@@ -1,0 +1,83 @@
+Em poucos minutos dá para ter uma rede ORDNS completa na sua máquina: 7 avaliadores, 4 validadores, 2 réplicas, um relay e um gateway, todos em um processo só.
+
+# Antes de começar
+
+- O **código-fonte ainda não está aberto ao público**. Os passos abaixo valem para quem tem acesso ao repositório.
+- É preciso Rust estável recente e um compilador C.
+- O modo usado aqui tem provas de laboratório: instantâneas e **forjáveis por qualquer um**. Serve para aprender e testar. Não proteja nada com ele.
+
+# Compilar
+
+No diretório do código:
+
+    cargo build --release -p ordns-node
+    export PATH="$PWD/target/release:$PATH"
+    export ORDNS_INSECURE_LAB_PROOFS=true
+
+# Subir a rede
+
+    ordns devnet init --insecure-lab-proofs
+    ordns devnet run &
+    ordns status
+
+`status` mostra o checkpoint verificado e a altura de cada nó. A rede local já vem com uma autoridade de registro que pode certificar nomes sob `example`.
+
+# Obter uma zona
+
+O titular cria as chaves e um pedido. A autoridade responde com a credencial. O titular a instala.
+
+    ordns zone init empresa.json empresa.example
+    ordns registrar issue empresa.json.request --out grant.json
+    ordns zone install empresa.json grant.json
+
+O arquivo `empresa.json` é secreto: contém a chave da zona. Defina `ORDNS_PASSPHRASE` antes de criá-lo para que seja gravado cifrado.
+
+# Publicar
+
+    ordns zone set empresa.json api.empresa.example "A 300 192.0.2.10" "TXT 60 olá"
+    ordns zone set empresa.json www.empresa.example "CNAME 300 api.empresa.example"
+    ordns zone list empresa.json
+
+Cada `set` publica o conjunto **completo** de registros daquele nome e substitui o anterior.
+
+# Resolver
+
+    ordns resolve www.empresa.example A
+    ordns resolve nao-existe.empresa.example A
+    ordns resolve www.empresa.example A --oblivious --private
+
+O primeiro segue o CNAME e mostra o endereço. O segundo devolve uma ausência com prova. O terceiro passa pelo relay e usa criptografia homomórfica.
+
+# Usar com programas comuns
+
+    ordns stub --listen 127.0.0.1:5353 &
+    dig @127.0.0.1 -p 5353 www.empresa.example
+
+O `stub` atende DNS comum na própria máquina, com todas as verificações feitas ali.
+
+# Revogar
+
+    ordns registrar revoke empresa.example
+    ordns resolve www.empresa.example A --fresh
+
+O resultado passa a ser `REVOKED`, que é diferente de "não existe".
+
+# O ensaio completo com servidores DNS
+
+Se você tiver BIND, `dig` e, opcionalmente, outros servidores instalados:
+
+    scripts/existing-dns.sh target/release/ordns /tmp/ordns-teste
+
+O roteiro publica uma zona a partir do BIND, liga a ponte, configura cada servidor com o que `ordns connect` imprime, muda a zona, confere que a mudança chega a todos e que ninguém recorre ao DNS comum quando a ponte cai. No fim aparece `PASSED` com a lista dos servidores testados.
+
+# Provas reais
+
+Todos os nós sabem verificar provas reais. Para gerá-las:
+
+    cargo build --release -p ordns-node --features prove
+
+A compilação pode levar dezenas de minutos. Depois crie uma rede sem `--insecure-lab-proofs`, e sem a variável `ORDNS_INSECURE_LAB_PROOFS`. Em uma máquina de 4 núcleos, prepare-se para esperar mais de uma hora por publicação.
+
+# Quando algo falha
+
+{table:problemas}

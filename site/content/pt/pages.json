@@ -1,0 +1,101 @@
+{
+  "inicio": {
+    "title": "ORDNS: Oblivious Replicated Domain Name System",
+    "description": "Um sistema de nomes em que os servidores guardam e entregam respostas sem saber quais nomes guardam, e em que o cliente confere tudo o que recebe."
+  },
+  "por-que": {
+    "slug": "por-que",
+    "title": "Por que o ORDNS existe",
+    "description": "O que o DNS resolveu, o que ficou de fora, por que cifrar a conexão não basta e por que um simples hash dos nomes também não."
+  },
+  "para-que": {
+    "slug": "para-que-serve",
+    "title": "Para que serve",
+    "description": "Situações em que o ORDNS ajuda, para quem, em que medida, e situações em que ele é a escolha errada."
+  },
+  "como-funciona": {
+    "slug": "como-funciona",
+    "title": "Como funciona, sem matemática",
+    "description": "O caminho de um nome, da publicação à resposta, explicado do começo e em linguagem comum."
+  },
+  "comparacao": {
+    "slug": "comparacao",
+    "title": "Comparação com outras tecnologias",
+    "description": "DNSSEC, DoH, DoT, ODoH, NSEC5, GNS e nomes em blockchain: o que cada um protege e onde o ORDNS difere."
+  },
+  "arquitetura": {
+    "slug": "arquitetura",
+    "title": "Arquitetura",
+    "description": "Papéis, planos, estado replicado, consenso, checkpoints, sincronização e parâmetros da rede."
+  },
+  "protocolo": {
+    "slug": "protocolo",
+    "title": "Protocolo em detalhe",
+    "description": "Nomes, credenciais, registros, envelopes, publicação, resolução, negação, revogação, transferência e rotação de chaves."
+  },
+  "criptografia": {
+    "slug": "criptografia",
+    "title": "Criptografia",
+    "description": "tVOPRF, derivações, cifragem, prova de conhecimento zero, árvores de Merkle e as hipóteses de que tudo isso depende."
+  },
+  "privacidade": {
+    "slug": "privacidade",
+    "title": "Privacidade: quem vê o quê",
+    "description": "O que cada participante aprende em cada modo de uso, o que ainda vaza e como reduzir."
+  },
+  "homomorfica": {
+    "slug": "criptografia-homomorfica",
+    "title": "Leitura com criptografia homomórfica",
+    "description": "Como uma única réplica responde sem conhecer a pergunta nem a resposta, quanto custa e quando vale a pena."
+  },
+  "seguranca": {
+    "slug": "seguranca",
+    "title": "Segurança e limites",
+    "description": "Modelo de ameaças, o que acontece quando cada parte é comprometida, ataques ensaiados e problemas em aberto."
+  },
+  "desempenho": {
+    "slug": "desempenho",
+    "title": "Desempenho",
+    "description": "Latência, vazão, perdas, propagação, custo das provas e das leituras privadas, com método e ressalvas."
+  },
+  "comecar": {
+    "slug": "comecar",
+    "title": "Começar",
+    "description": "Compilar, subir uma rede completa na sua máquina, publicar um nome e resolvê-lo."
+  },
+  "adotar": {
+    "slug": "adotar",
+    "title": "Usar com o DNS que você já tem",
+    "description": "Ponte, configuração de Unbound, BIND, PowerDNS, Knot, dnsmasq e CoreDNS, e publicação a partir do servidor atual."
+  },
+  "operar": {
+    "slug": "operar",
+    "title": "Operar uma rede",
+    "description": "Fundar uma rede entre operadores que não confiam uns nos outros, governá-la, trocar chaves e recuperar zonas."
+  },
+  "comandos": {
+    "slug": "comandos",
+    "title": "Comandos",
+    "description": "Referência do programa ordns: comandos, opções e variáveis de ambiente."
+  },
+  "perguntas": {
+    "slug": "perguntas",
+    "title": "Perguntas frequentes",
+    "description": "Respostas diretas, incluindo as incômodas."
+  },
+  "situacao": {
+    "slug": "situacao",
+    "title": "Situação do projeto",
+    "description": "O que está pronto, o que foi testado, o que falta e em que ordem."
+  },
+  "glossario": {
+    "slug": "glossario",
+    "title": "Glossário",
+    "description": "Os termos usados neste site, em uma ou duas frases cada."
+  },
+  "referencias": {
+    "slug": "referencias",
+    "title": "Referências",
+    "description": "Normas e artigos em que o ORDNS se apoia."
+  }
+}

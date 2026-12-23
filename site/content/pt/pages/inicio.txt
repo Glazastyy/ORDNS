@@ -1,0 +1,36 @@
+O ORDNS é um sistema de nomes para a internet, como o DNS, com uma diferença de princípio: **quem guarda e entrega os registros não consegue saber quais registros está guardando**. E quem pergunta não precisa acreditar em quem responde, porque cada resposta vem com uma prova que o próprio programa do usuário confere.
+
+Os nomes continuam os mesmos. `empresa.com.br` continua sendo `empresa.com.br`, comprado e renovado no mesmo lugar, com as mesmas regras. Não há moeda, mineração, leilão de nomes nem uma nova autoridade central. O que muda é a infraestrutura que armazena e distribui as respostas.
+
+# O problema em um parágrafo
+
+O DNS foi desenhado para ser público e rápido, não discreto. O servidor que hospeda uma zona vê a zona inteira. Quem consegue uma cópia dela ganha um mapa da organização: servidores internos, ambientes de teste, fornecedores, clientes. Cifrar a conexão entre você e o resolvedor protege o trajeto, mas o resolvedor continua vendo a pergunta, e os servidores continuam vendo os dados. O ORDNS trata dessa parte: o armazenamento e a consulta em si.
+
+# A ideia em cinco frases
+
+- Cada nome vira um **índice opaco**: um número de 256 bits que não revela o nome.
+- Calcular esse índice exige a ajuda de um grupo de **avaliadores** independentes, que participam da conta **sem ver o nome**.
+- O conteúdo é cifrado com uma chave que só quem conhece o nome consegue obter, e depois é copiado para qualquer número de **réplicas**.
+- Para alterar um registro, o dono apresenta uma **prova de conhecimento zero**: demonstra que tem direito sobre aquele nome sem dizer qual nome é.
+- Um grupo de **validadores** ordena as mudanças e assina o estado resultante, e o cliente confere cada resposta contra essa assinatura.
+
+# O que se ganha
+
+- **Uma cópia do banco não é um catálogo.** Quem rouba, compra ou opera uma réplica tem objetos cifrados, sem nomes, sem tipos e sem indicação de quais pertencem à mesma zona. Não dá para testar palavras de um dicionário contra essa cópia.
+- **Ninguém precisa confiar na réplica.** Ela pode mentir, omitir ou servir dado velho: o cliente percebe e recusa.
+- **"Não existe" também vem com prova.** A ausência de um nome é demonstrada, não apenas afirmada.
+- **Dá para esconder até qual objeto foi lido.** Com [criptografia homomórfica](page:homomorfica), a réplica calcula a resposta sem saber o que foi pedido nem o que devolveu.
+- **Não é preciso trocar nada para experimentar.** Uma [ponte](page:adotar) liga o ORDNS a Unbound, BIND, PowerDNS, Knot, dnsmasq e CoreDNS.
+
+# O que isto ainda não é
+
+O ORDNS é **pesquisa**. O código funciona e foi testado de ponta a ponta, mas nenhum especialista externo o auditou, ele nunca rodou na internet real, e não existe hoje uma rede ORDNS pública. Algumas construções criptográficas ainda não têm demonstração formal de segurança. Publicar um registro com prova real leva muitos minutos em um computador comum. Tudo isso está descrito em [Segurança e limites](page:seguranca) e em [Situação do projeto](page:situacao). Não o use hoje para proteger algo que não possa vazar.
+
+# Por onde começar a ler
+
+- Quer entender a motivação: [Por que o ORDNS existe](page:por-que).
+- Quer saber se serve para você: [Para que serve](page:para-que).
+- Quer entender o mecanismo sem matemática: [Como funciona](page:como-funciona).
+- Administra servidores DNS: [Usar com o DNS que você já tem](page:adotar).
+- É da área de segurança ou criptografia: [Protocolo](page:protocolo), [Criptografia](page:criptografia) e [Segurança e limites](page:seguranca).
+- Quer ver funcionando: [Começar](page:comecar).

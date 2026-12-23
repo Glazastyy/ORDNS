@@ -1,0 +1,107 @@
+# O ORDNS substitui o DNS?
+
+Não. Ele cuida de alguns escopos, e o DNS continua cuidando do resto. Os nomes, os registradores e as regras são os mesmos.
+
+# Posso usar agora?
+
+Para aprender, testar e pesquisar, sim. Para proteger algo importante, não. O sistema não foi auditado e nunca rodou na internet real.
+
+# Existe uma rede pública?
+
+Não. Hoje cada um sobe a sua, na própria máquina ou com um grupo de operadores.
+
+# Preciso comprar outro domínio?
+
+Não. O titular de um domínio continua sendo quem o registrou. O que é preciso é que a autoridade de registro daquele escopo participe da rede e emita a credencial.
+
+# Isto é uma blockchain?
+
+Não no sentido usual. Há um histórico encadeado e um acordo entre validadores conhecidos, que são técnicas também usadas por blockchains. Não há moeda, mineração, taxa por transação nem participação anônima no consenso.
+
+# Quem manda?
+
+A rede tem uma governança, definida na fundação, que decide por limiar de assinaturas quem são os avaliadores, os validadores e as autoridades admitidas. As autoridades mandam em quem é dono de cada nome, dentro do seu escopo, como hoje. Nenhum operador de réplica manda em nada.
+
+# Se os avaliadores ajudam a calcular o índice, eles sabem o que eu consulto?
+
+Não. Eles recebem um ponto multiplicado por um número aleatório que só o seu cliente conhece. Qualquer nome poderia ter dado aquele ponto. Eles sabem que alguém, no seu endereço, pediu uma avaliação. Com `--oblivious`, nem o endereço.
+
+# Então ninguém descobre que o meu subdomínio existe?
+
+Quem adivinhar o nome pode consultá-lo, e a resposta será verdadeira. O ORDNS impede que alguém obtenha a **lista**. Um nome previsível como `admin` será adivinhado. Um nome como `projeto-k7w2x` não, a menos que vaze por outro lugar.
+
+# Que outro lugar?
+
+O mais comum são os registros públicos de certificados TLS. Um certificado comum publica o nome para o mundo inteiro. Use um certificado curinga ou uma autoridade interna para nomes que não devem aparecer.
+
+# Devo usar isto como proteção de um serviço interno?
+
+Não como única proteção. Esconder o nome de um serviço é uma camada a mais. O serviço precisa de autenticação de qualquer forma.
+
+# Por que publicar demora tanto?
+
+Porque é preciso gerar uma prova matemática de que você tem direito sobre o nome sem dizer que nome é. A prova é rápida de conferir e cara de gerar. É a parte do sistema que mais precisa melhorar.
+
+# E se eu precisar mudar um registro com urgência?
+
+Hoje, em um computador comum, você não consegue em menos de dezenas de minutos. Se troca rápida é um requisito, o ORDNS ainda não serve para esse nome. Uma saída é apontar para um endereço estável e fazer a troca atrás dele.
+
+# A criptografia homomórfica torna tudo lento?
+
+Só quando você a pede, com `--private`. O modo normal não a utiliza.
+
+# A ponte me deixa anônimo?
+
+Não. Quem opera a ponte vê as consultas da rede dela. Ela impede que os operadores do ORDNS as vejam.
+
+# Funciona no celular e no navegador?
+
+Pela ponte, sim, porque o aparelho usa o resolvedor da rede e não percebe a diferença. Não há aplicativo nem extensão com o cliente completo.
+
+# O que acontece se a rede ORDNS parar?
+
+Réplicas continuam com o último estado, mas os clientes recusam estados com mais de 60 segundos. Os nomes dos escopos migrados deixam de resolver, com erro. É uma escolha: servir dado velho permitiria esconder uma revogação.
+
+# Não é arriscado depender de poucos validadores?
+
+É o ponto fraco de todo sistema com comitê. Por isso a composição importa mais que a quantidade. Com 4 validadores tolera-se 1 falha, com 7 toleram-se 2, com 10 toleram-se 3.
+
+# Uma autoridade pode censurar minha zona?
+
+Sim, pode revogá-la, como hoje um registro pode suspender um domínio. A revogação fica registrada no histórico, mas não diz qual zona atingiu.
+
+# Um juiz pode mandar uma réplica bloquear um nome?
+
+Pode mandar bloquear um índice, se alguém calcular qual é. Outras réplicas continuam servindo. O operador não tem como entregar uma lista de nomes, porque não a tem.
+
+# Isto não facilita a vida de criminosos?
+
+Quem já tem um domínio malicioso continua identificável pelo próprio domínio, que é público para quem o consulta, e pela autoridade que o registrou, que pode revogá-lo. O que se perde é a varredura em massa de zonas a partir de cópias, que hoje serve a defensores e a atacantes.
+
+# Como defensores acham abusos sem ver as zonas?
+
+Pelos mesmos sinais que já usam: tráfego, denúncias, certificados, conteúdo. É verdade que ficam sem um deles. É um custo do desenho, e vale discuti-lo.
+
+# Por que Rust?
+
+Por segurança de memória sem coletor de lixo, e porque o mesmo código pode ser compilado para os nós e para a máquina virtual que gera as provas.
+
+# Por que não usar um ambiente de execução confiável, como SGX?
+
+Porque a confiança iria para um fabricante de processadores, e esses ambientes têm um histórico longo de falhas. O ORDNS prefere distribuir a confiança entre organizações.
+
+# Quais tipos de registro existem?
+
+A, AAAA, CNAME, MX e TXT, em nomes de host. SRV, CAA, HTTPS, curingas, delegação e nomes com sublinhado dependem de extensões.
+
+# Como se pronuncia?
+
+Letra por letra. A sigla vem de Oblivious Replicated Domain Name System. A especificação original usa ORNS.
+
+# O que quer dizer "oblíquo"?
+
+É a tradução de "oblivious" adotada na especificação. Quer dizer que alguém executa uma tarefa sem ficar sabendo sobre o que ela é.
+
+# Qual é a licença?
+
+MIT.

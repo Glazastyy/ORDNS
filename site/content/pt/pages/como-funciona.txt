@@ -1,0 +1,77 @@
+Esta página explica o ORDNS do começo, sem fórmulas. Quem quiser os detalhes exatos deve seguir depois para [Protocolo](page:protocolo) e [Criptografia](page:criptografia).
+
+# Uma comparação com armários
+
+Imagine um salão com milhões de armários idênticos, numerados, sem nome na porta. Cada um contém um envelope lacrado. Os zeladores do salão mantêm os armários, fazem cópias de tudo em outros salões e entregam a qualquer pessoa o envelope do número que ela pedir. Eles não sabem de quem é cada armário nem o que há nos envelopes.
+
+Para achar o armário de `www.empresa.example` você precisa do número. O número não está escrito em lugar nenhum: ele é calculado a partir do nome, com a ajuda de um grupo de tabeliães. Você põe o nome em uma caixa trancada, os tabeliães carimbam a caixa por fora, você a destranca e, com os carimbos, obtém o número e também a chave do envelope. Os tabeliães nunca abriram a caixa. E não basta um: são necessários quatro dos sete.
+
+Alguém que invada o salão leva milhões de envelopes lacrados e números sem sentido. Para descobrir se `vpn.empresa.example` existe, precisa ir aos tabeliães, um nome de cada vez, e eles atendem com fila.
+
+Na linguagem do sistema, os zeladores são as **réplicas**, os tabeliães são os **avaliadores**, o número é o **índice opaco** e o envelope é o **objeto cifrado**.
+
+# Os participantes
+
+- **Autoridade de registro.** Quem hoje registra domínios. Confirma que você é o dono de `empresa.example` e lhe dá uma credencial. Não vê seus registros.
+- **Publicador.** Você, o dono da zona. Tem as chaves e a credencial.
+- **Avaliadores.** Ajudam a calcular índices e chaves de leitura, às cegas.
+- **Validadores.** Conferem as mudanças, decidem a ordem delas e assinam o resultado.
+- **Réplicas.** Guardam cópias de tudo e respondem a consultas. Qualquer um pode operar uma.
+- **Relay e gateway.** Opcionais. Escondem o endereço de quem pergunta.
+- **Cliente.** O programa que resolve nomes para você e confere tudo.
+
+# Conseguir uma zona
+
+Isso acontece uma vez. Você cria um par de chaves e envia a parte pública à autoridade de registro. Ela confirma que o domínio é seu, pelos meios de sempre, e devolve uma **credencial** assinada: "esta chave responde por `empresa.example` até tal data". A credencial fica com você. Ela nunca é publicada às claras.
+
+# Publicar um registro
+
+Digamos que você queira que `api.empresa.example` aponte para `192.0.2.10`.
+
+1. Seu programa embaralha o nome e envia o resultado aos avaliadores. Quatro respostas bastam. Ele desfaz o embaralhamento e obtém dois valores: o índice e a chave de leitura daquele nome.
+2. Monta o registro com o endereço, a validade e a sua credencial, assina e cifra tudo. Completa o tamanho até uma medida padrão, para que o comprimento não denuncie o conteúdo.
+3. Gera a prova de conhecimento zero. É a etapa demorada.
+4. Envia aos validadores o objeto cifrado, o índice e a prova.
+5. Os validadores conferem a prova e a ordem das versões, e chegam a um acordo. A mudança entra no próximo **checkpoint**, uma fotografia assinada do estado, a cada 5 segundos por padrão.
+6. As réplicas recebem a novidade e a conferem antes de aceitá-la.
+
+O dono recebe um recibo de que a mudança é definitiva. Não há "espere propagar por 48 horas", embora caches tradicionais à frente do ORDNS continuem seguindo o TTL.
+
+# Resolver um nome
+
+1. Seu cliente embaralha `api.empresa.example` e pergunta aos avaliadores. Com quatro respostas corretas, calcula o índice e a chave. Isso é feito uma vez por nome, e o resultado fica guardado em cache cifrado.
+2. Pede o objeto daquele índice a uma réplica.
+3. Confere, na sua máquina: o checkpoint foi assinado por validadores suficientes? É recente? O objeto está mesmo nesse estado? Decifra corretamente? O nome de dentro é o que pedi? O dono o assinou? A credencial valia e não foi revogada?
+4. Só então entrega `192.0.2.10`.
+
+Se algo falha, o cliente tenta outra réplica. Se nada confere, ele devolve um **erro**. Ele nunca chuta, e nunca recorre ao DNS comum em silêncio.
+
+# Quando o nome não existe
+
+O estado inteiro é organizado em uma árvore em que cada índice possível tem um lugar marcado. Para mostrar que um índice está vazio, a réplica apresenta o caminho até aquele lugar, que qualquer um pode conferir contra a assinatura dos validadores. Assim "não existe" é uma afirmação demonstrada. A prova fala só daquele índice e não revela vizinhos, ao contrário do que acontece com o NSEC.
+
+# Quando uma credencial é revogada
+
+Se a chave de uma zona é roubada, a autoridade de registro publica o número de revogação da credencial. Os clientes têm a lista de revogações e, ao abrir um registro, veem se a credencial dele está nela. A partir daí, todos os registros da zona são recusados, sem que seja preciso encontrá-los e sem revelar quantos eram ou quais.
+
+O dono legítimo usa uma chave de recuperação, recebe uma nova credencial e publica de novo.
+
+# Quem fica sabendo do quê
+
+{table:visao-simples}
+
+Repare que a pergunta "quem consultou o quê" fica repartida: nenhum participante, sozinho, tem as duas metades quando se usa o caminho com relay.
+
+# O que pode dar errado
+
+- **Alguns avaliadores fora do ar:** com quatro de sete funcionando, tudo segue. Com três, nomes novos não resolvem, mas os que já estão no cache continuam sendo lidos.
+- **Quatro avaliadores conspirando:** eles conseguem reconstruir a chave e testar dicionários contra a base. Por isso devem ser operados por organizações independentes. Eles **não** conseguem alterar registros.
+- **Um validador de quatro mentindo:** nada acontece. Dois podem travar a rede, ou tentar mostrar histórias diferentes a clientes diferentes. Quem vê dois estados assinados para a mesma altura para de resolver e guarda a evidência.
+- **Uma réplica mentindo:** o cliente descobre e procura outra.
+- **A autoridade de registro abusando:** ela pode revogar sua zona ou certificar outra pessoa em seu lugar, como hoje. O ORDNS não muda isso.
+
+A lista completa está em [Segurança e limites](page:seguranca).
+
+# E meu navegador?
+
+Programas comuns falam DNS, não ORDNS. Há dois jeitos de ligá-los. O cliente pode rodar na sua máquina e atender como um resolvedor DNS local, o que mantém todas as verificações com você. Ou o resolvedor da sua rede pode usar a **ponte**, e então ninguém instala nada, mas a rede passa a confiar em quem opera a ponte. Veja [Usar com o DNS que você já tem](page:adotar).

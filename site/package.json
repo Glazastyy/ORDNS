@@ -1,0 +1,15 @@
+{
+  "name": "ordns-site",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test",
+    "dev": "node build.mjs && wrangler dev",
+    "deploy": "node --test && node build.mjs && wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4"
+  }
+}
