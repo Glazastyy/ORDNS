@@ -29,7 +29,6 @@ The `connect` command generates the resolver's configuration fragment, to be inc
 - Cached answers are discarded within about 2 seconds of a change to the zone. In the opaque mode they are discarded at once, including on revocation.
 - With the root and the top-level domain out of operation, domains already looked up continue to be served, also after the bridge is restarted.
 - Records with an expired signature, and opaque scopes without a recent state, receive `SERVFAIL`.
-- The ALIAS of PowerDNS is published as ALIAS, provided that the server does not convert it to addresses in the transfer. On servers that do not recognize the type, it can be written as `TYPE65401`.
 - Names in migrated scopes are not looked up in the conventional DNS.
 
 The operator of the bridge has access to the queries. Traffic between the bridge and the resolver is not authenticated; both must be on the same machine or on a trusted network. Listening on a non-local address requires the `--public` option. End users trust the resolver, as in the DNS; end-to-end verification requires the ORDNS client on the user's machine.
@@ -86,6 +85,7 @@ The file `key.txt` contains `hmac-sha256:xfer:` followed by the same secret.
 # Synchronization restrictions
 
 - All record types and wildcards are published. Records that do not belong to the zone, such as those below a delegation to a third party, are listed and omitted.
+- The ALIAS of PowerDNS is published as ALIAS, provided that the server does not convert it to addresses in the transfer. On servers that do not recognize the type, it can be written as `TYPE65401`.
 - NS delegations are published unchanged. Verification of the subdomain by ORDNS requires `ordns zone delegate`.
 - A reduction of the number of names by more than half stops the synchronization. The `--allow-shrink` option authorizes it.
 - Without TSIG, whoever controls the network path to the server can alter the published zone.
