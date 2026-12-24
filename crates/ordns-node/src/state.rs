@@ -2,6 +2,7 @@
 
 use ordns_core::cbor::{Bytes, Cbor};
 use ordns_core::hash::{sha256, Hash, ZERO};
+use ordns_core::hierarchy::{root_apply, RootZone, TopLevel};
 use ordns_core::log::Frontier;
 use ordns_core::manifest::*;
 use ordns_core::publish::publish_statement;
@@ -58,6 +59,9 @@ pub struct State {
     pub manifest: Arc<Manifest>,
     /// Root of `manifest`'s issuer map, cached.
     issuer_root: Hash,
+    /// Top-level domains, and the number of changes made to them.
+    pub root_zone: RootZone,
+    pub root_serial: u64,
     pub records: Smt<Arc<Envelope>>,
     /// Nullifier -> quota epoch.
     pub spent: Smt<u64>,
@@ -76,6 +80,8 @@ impl State {
         let tip = genesis_checkpoint(&m);
         Ok(State {
             issuer_root: m.issuer_map().root(),
+            root_zone: m.root_zone()?,
+            root_serial: 0,
             manifest: Arc::new(m),
             records: Smt::new(&RECORDS),
             spent: Smt::new(&SPENT),
@@ -206,6 +212,12 @@ impl State {
                 v.supports(&sm.manifest)?;
                 *next = Some(sm.manifest.clone());
             }
+            Tx::Root(c) => {
+                c.verify(&self.manifest, self.root_serial)?;
+                let mut z = self.root_zone.clone();
+                root_apply(&mut z, &c.change.changes)?;
+                (self.root_zone, self.root_serial) = (z, c.change.serial);
+            }
         }
         Ok(())
     }
@@ -267,6 +279,8 @@ impl State {
             spent_root: self.spent.root(),
             revocation_root: self.revoked.root(),
             issuer_root: self.issuer_root,
+            root_zone: self.root_zone.root(),
+            root_serial: self.root_serial,
             log_root: self.frontier.root(),
             delta_hash,
         };
@@ -332,6 +346,12 @@ impl State {
         Ok(s)
     }
 
+    /// The root zone as a list.
+    pub fn top_level(&self) -> Vec<TopLevel> {
+        let all = self.root_zone.iter();
+        all.map(|(_, _, e)| TopLevel { name: e.0.clone(), delegation: Some(e.1.clone()) }).collect()
+    }
+
     /// Entries of the snapshot partition with the given first octet.
     pub fn shard(&self, prefix: u8) -> Vec<Envelope> {
         self.records.iter().filter(|(k, _, _)| k[0] == prefix).map(|(_, _, e)| (**e).clone()).collect()
@@ -340,9 +360,11 @@ impl State {
 
 /// Rebuilds a state from untrusted parts and accepts it only if every root
 /// equals the finalized one (section 8.3, step 3).
+#[allow(clippy::too_many_arguments)] // Each part of a state is one.
 pub fn restore(
     tip: Checkpoint,
     manifest: Manifest,
+    top_level: &[TopLevel],
     records: impl IntoIterator<Item = Envelope>,
     spent: impl IntoIterator<Item = (Hash, u64)>,
     revoked: impl IntoIterator<Item = (Hash, u64)>,
@@ -350,6 +372,9 @@ pub fn restore(
     anchors: Vec<CheckpointBody>,
 ) -> Result<State> {
     let mut s = State::genesis(manifest)?;
+    s.root_zone = RootZone::default();
+    root_apply(&mut s.root_zone, top_level)?;
+    s.root_serial = tip.body.root_serial;
     records.into_iter().for_each(|e| s.insert_record(e));
     spent.into_iter().for_each(|(k, e)| s.insert_spent(k, e));
     revoked.into_iter().for_each(|(k, t)| s.insert_revoked(k, t));
@@ -368,6 +393,7 @@ pub fn restore(
     if s.records.root() != b.record_root
         || s.spent.root() != b.spent_root
         || s.revoked.root() != b.revocation_root
+        || s.root_zone.root() != b.root_zone
         || s.frontier.size() != b.height
         || expected_log != b.log_root
         || (b.height > 0 && log.last() != Some(&b.delta_hash))
@@ -409,6 +435,7 @@ pub(crate) mod tests {
             governance_threshold: 1,
             migrated_scopes: vec![],
             params: Params::default(),
+            top_level: vec![],
         };
         State::genesis(m).unwrap()
     }

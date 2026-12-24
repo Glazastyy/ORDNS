@@ -32,7 +32,7 @@ fn n(s: &str) -> Name {
     Name::parse(s).unwrap()
 }
 fn a(last: u8) -> Vec<RRset> {
-    vec![RRset { rtype: RrType::A, ttl: 300, values: vec![RData::A([192, 0, 2, last])] }]
+    vec![RRset { rtype: RrType::A, ttl: 300, values: vec![RData::a([192, 0, 2, last])] }]
 }
 
 impl Lab {
@@ -126,16 +126,16 @@ async fn publish_resolve_update_delete() {
     let (c, mut z) = (lab.client(), lab.zone("empresa.example"));
     let api = n("api.empresa.example");
     z.publish(&c, &api, a(10), 7 * DAY).await.unwrap();
-    assert_eq!(found(c.resolve(&api, RrType::A).await.unwrap()), [RData::A([192, 0, 2, 10])]);
+    assert_eq!(found(c.resolve(&api, RrType::A).await.unwrap()), [RData::a([192, 0, 2, 10])]);
     // Update: serial 2 on the same index.
     z.publish(&c, &api, a(11), 7 * DAY).await.unwrap();
-    assert_eq!(found(c.resolve(&api, RrType::A).await.unwrap()), [RData::A([192, 0, 2, 11])]);
+    assert_eq!(found(c.resolve(&api, RrType::A).await.unwrap()), [RData::a([192, 0, 2, 11])]);
     // NODATA and NXDOMAIN are different answers.
-    assert!(matches!(c.resolve(&api, RrType::Mx).await.unwrap().answer, Answer::NoData { .. }));
+    assert!(matches!(c.resolve(&api, RrType::MX).await.unwrap().answer, Answer::NoData { .. }));
     let absent = c.resolve(&n("nada.empresa.example"), RrType::A).await.unwrap();
     assert!(matches!(absent.answer, Answer::NxDomain { .. }));
 
-    let cname = |t: &str| vec![RRset { rtype: RrType::Cname, ttl: 60, values: vec![RData::Cname(n(t))] }];
+    let cname = |t: &str| vec![RRset { rtype: RrType::CNAME, ttl: 60, values: vec![RData::cname(&n(t))] }];
     z.publish(&c, &n("www.empresa.example"), cname("api.empresa.example"), DAY).await.unwrap();
     z.publish(&c, &n("l1.empresa.example"), cname("l2.empresa.example"), DAY).await.unwrap();
     z.publish(&c, &n("l2.empresa.example"), cname("l1.empresa.example"), DAY).await.unwrap();
@@ -146,7 +146,7 @@ async fn publish_resolve_update_delete() {
         let r = c.resolve(&n("www.empresa.example"), RrType::A).await;
         assert_eq!(
             found(r.unwrap_or_else(|e| panic!("{oblivious} {privacy:?}: {e}"))),
-            [RData::A([192, 0, 2, 11])]
+            [RData::a([192, 0, 2, 11])]
         );
         let r = c.resolve(&n("nada.empresa.example"), RrType::A).await.unwrap();
         assert!(matches!(r.answer, Answer::NxDomain { .. }));
@@ -187,7 +187,7 @@ async fn revocation_and_transfer_of_a_zone() {
     // The new holder takes over the same index, continuing its versions.
     let mut new = lab.zone("empresa.example");
     new.publish(&c, &api, a(3), DAY).await.unwrap();
-    assert_eq!(found(c.resolve(&api, RrType::A).await.unwrap()), [RData::A([192, 0, 2, 3])]);
+    assert_eq!(found(c.resolve(&api, RrType::A).await.unwrap()), [RData::a([192, 0, 2, 3])]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -567,8 +567,8 @@ async fn governance_and_key_generation_rotation() {
     // Not yet republished: still readable through the previous generation.
     found(c.resolve(&name, RrType::A).await.unwrap());
     z.publish(&c, &name, a(3), DAY).await.unwrap();
-    assert_eq!(found(c.resolve(&name, RrType::A).await.unwrap()), [RData::A([192, 0, 2, 3])]);
-    assert_eq!(found(c.resolve(&late, RrType::A).await.unwrap()), [RData::A([192, 0, 2, 2])]);
+    assert_eq!(found(c.resolve(&name, RrType::A).await.unwrap()), [RData::a([192, 0, 2, 3])]);
+    assert_eq!(found(c.resolve(&late, RrType::A).await.unwrap()), [RData::a([192, 0, 2, 2])]);
     // A newcomer follows the governance chain from genesis on its own.
     found(lab.client().resolve(&name, RrType::A).await.unwrap());
     let fresh = ordns_node::node::Node::open(&lab.path("g.db"), &lab.dir, None, true, 0).unwrap();
@@ -633,7 +633,7 @@ async fn stub_speaks_dns_and_never_downgrades() {
     let mut z = lab.zone("empresa.example");
     let c = lab.client();
     z.publish(&c, &n("empresa.example"), a(5), DAY).await.unwrap();
-    let txt = vec![RRset { rtype: RrType::Txt, ttl: 60, values: vec![RData::Txt(vec![b'x'; 2000])] }];
+    let txt = vec![RRset { rtype: RrType::TXT, ttl: 60, values: vec![RData::txt(&vec![b'x'; 2000])] }];
     z.publish(&c, &n("big.empresa.example"), txt, DAY).await.unwrap();
 
     // A legacy resolver that records whatever leaks to it.
@@ -642,7 +642,7 @@ async fn stub_speaks_dns_and_never_downgrades() {
     let port = PORT.fetch_add(40, Ordering::Relaxed);
     let listen: SocketAddr = ([127, 0, 0, 1], port).into();
     let stub = Arc::new(Front::new(
-        lab.client(),
+        ordns_node::resolver::Resolver::new(Arc::new(lab.client()), None).unwrap(),
         FrontOptions { legacy: Some(legacy.local_addr().unwrap()), ..FrontOptions::default() },
     ));
     assert!(stub.clone().serve(([0, 0, 0, 0], port).into()).await.is_err(), "must refuse non-loopback");
@@ -928,7 +928,7 @@ async fn founding_and_rotating_an_independent_network() {
 }
 
 async fn found_a(c: &Client, name: &Name, last: u8) {
-    assert_eq!(found(c.resolve(name, RrType::A).await.unwrap()), [RData::A([192, 0, 2, last])]);
+    assert_eq!(found(c.resolve(name, RrType::A).await.unwrap()), [RData::a([192, 0, 2, last])]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

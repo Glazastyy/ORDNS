@@ -5,8 +5,11 @@ use crate::consensus::Msg;
 use crate::net::Peer;
 use ordns_core::batch::BatchEval;
 use ordns_core::cbor::{Bytes, Cbor, Reader, Writer};
+use ordns_core::hierarchy::*;
 use ordns_core::manifest::*;
+use ordns_core::name::Name;
 use ordns_core::smt::Proof;
+use ordns_core::trie::Path;
 use ordns_core::tvoprf::PartialEval;
 use ordns_core::types::*;
 use ordns_core::{cbor_struct, Error, Result};
@@ -93,6 +96,69 @@ pub enum Request {
     /// Single-server private read: homomorphically encrypted selection, and
     /// the evaluation key to expand it with.
     HePirQuery { height: u64, key: Bytes, queries: Vec<Bytes> } = 23,
+    /// A signed change to the root zone.
+    RootChange { change: SignedRootChange } = 24,
+    /// The whole root zone, with everything needed to verify it.
+    RootZone {} = 25,
+    /// Threshold evaluation of blinded names of one zone.
+    ZoneEval { zone_id: [u8; 32], generation: u64, points: Vec<[u8; 32]> } = 26,
+    /// Objects of a zone, or proof of their absence.
+    ZoneGet { tag: [u8; 32], indexes: Vec<[u8; 32]> } = 27,
+    /// What changed since the version with the root `since`, or everything,
+    /// in pages: from the first index beyond `after`.
+    ZonePull { tag: [u8; 32], since: Option<[u8; 32]>, after: Option<[u8; 32]> } = 28,
+    /// A new version, from the holder or whoever got it from there.
+    ZonePush { update: ZoneUpdate } = 29,
+    /// Complete resolution on behalf of the client, who verifies it.
+    Resolve { name: Name, rtype: u64 } = 30,
+    /// Private reads of one version of a zone, as those of the global state.
+    ZonePirIndex { tag: [u8; 32] } = 31,
+    ZonePirQuery { tag: [u8; 32], root: [u8; 32], selection: Bytes } = 32,
+    ZoneHePirQuery { tag: [u8; 32], root: [u8; 32], key: Bytes, queries: Vec<Bytes> } = 33,
+    /// Which of these zones have a serial above the one given?
+    ZoneNews { known: Vec<([u8; 32], u64)> } = 34,
+}
+}
+
+cbor_struct! {
+/// A version of a zone, whole or as a change, possibly in several parts.
+#[derive(Clone, Debug)]
+pub struct ZoneUpdate {
+    pub head: SignedHead,
+    /// Delegations from the top-level domain down to this zone.
+    pub links: Vec<Link>,
+    /// Root of the version that this changes; `None` replaces everything.
+    pub base: Option<[u8; 32]>,
+    pub objects: Vec<Object>,
+    pub removed: Vec<[u8; 32]>,
+    /// During a change of key: the old one, vouching for the new.
+    pub endorsement: Option<([u8; 32], [u8; 64])>,
+    /// Another part follows, with objects beyond the last one of this.
+    pub more: bool,
+}
+}
+
+cbor_struct! {
+/// Evaluation of a batch of names: the blinding factors, which are of no
+/// more use, and what the evaluators answered.
+#[derive(Clone, Debug)]
+pub struct Evaluation { pub blinding: Vec<[u8; 32]>, pub parts: Vec<BatchEval> }
+}
+
+cbor_struct! {
+/// One index of a zone; `head` is a position in [`Evidence::heads`].
+#[derive(Clone, Debug)]
+pub struct Exhibit { pub head: u64, pub index: [u8; 32], pub object: Option<Object>, pub path: Path }
+}
+
+cbor_struct! {
+/// Everything a resolution rested on below the root, so that somebody else
+/// can go through it again without trusting whoever collected it.
+#[derive(Clone, Debug)]
+pub struct Evidence {
+    pub heads: Vec<SignedHead>,
+    pub exhibits: Vec<Exhibit>,
+    pub evaluations: Vec<([u8; 32], Evaluation)>,
 }
 }
 
@@ -126,6 +192,7 @@ pub struct SnapshotIndex {
     pub checkpoint: Checkpoint,
     /// Digest of partition `i` at position `i`; always 256 entries.
     pub partitions: Vec<[u8; 32]>,
+    pub top_level: Vec<TopLevel>,
     pub spent: Vec<([u8; 32], u64)>,
     pub revoked: Vec<([u8; 32], u64)>,
     pub log: Vec<[u8; 32]>,
@@ -161,6 +228,17 @@ pub enum Response {
     Ceremony { payload: Bytes, signature: [u8; 64] } = 17,
     /// One ciphertext per column of the database.
     HePirAnswer { columns: Vec<Bytes> } = 18,
+    /// `chain` holds the configurations from the first change after genesis
+    /// to the one that `checkpoint` was finalized under.
+    RootZone { entries: Vec<TopLevel>, checkpoint: Checkpoint, chain: Vec<SignedManifest> } = 19,
+    /// One object or none, and its path, for each index asked for.
+    Zone { head: SignedHead, found: Vec<(Option<Object>, Path)> } = 20,
+    ZoneUpdate { update: ZoneUpdate } = 21,
+    Evidence { evidence: Evidence } = 22,
+    /// `depth` bits of an index select a row, of fixed length.
+    ZonePirIndex { head: SignedHead, depth: u64, row: u64 } = 23,
+    /// Positions in the list asked about.
+    ZoneNews { changed: Vec<u64> } = 24,
 }
 }
 
@@ -187,7 +265,17 @@ pub const MAX_RESPONSE: usize = 256 * MIB;
 
 /// Per-method limit, checked before decoding the body.
 pub fn request_limit(first: &[u8]) -> usize {
-    // [array header, method tag, ...]; tags below 24 take a single octet.
+    // [array header, method tag, ...]; tags from 24 on take two octets.
+    if let [_, 0x18, tag] = first {
+        return match tag {
+            24 | 33 => 2 * MIB,
+            29 => MAX_REQUEST,
+            32 => 4096,
+            26 | 27 => 16 << 10,
+            34 => 64 << 10,
+            _ => 1024,
+        };
+    }
     match first.get(1) {
         Some(0) => 16 << 10,
         Some(2 | 6 | 23) => 2 * MIB,

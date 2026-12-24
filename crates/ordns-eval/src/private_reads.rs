@@ -85,7 +85,7 @@ pub fn run() -> Result<()> {
         let server = median(|| Ok(db.answer(&q.key, &q.queries)?))?;
         let client = median(|| {
             HeQuery::new(count, j)?;
-            anyhow::ensure!(l.open(&index, &q.recover(&a, &l)?)?.is_some());
+            anyhow::ensure!(l.open(&index, &q.recover(&a, l.row)?)?.is_some());
             Ok(())
         })?;
         let size = |v: &[Bytes]| v.iter().map(|b| b.0.len()).sum::<usize>();

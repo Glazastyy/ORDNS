@@ -1,12 +1,13 @@
 # Avaliação experimental
 
-Medições pedidas pelas seções 12.2 e 15 da especificação. Servem para comparar escolhas e achar defeitos; **não**
+Medições pedidas pelas seções 12.2 e 15 da especificação, e as da hierarquia. Servem para comparar escolhas e achar defeitos; **não**
 demonstram maturidade nem superioridade sobre o DNS.
 
 ## Como reproduzir
 
 ```sh
 cargo run --release -p ordns-eval -- all --samples 200      # tudo, menos provas reais
+cargo run --release -p ordns-eval -- hierarchy              # raiz, TLD, domínio
 cargo run --release -p ordns-eval -- private-reads          # leituras privadas por tamanho da base
 scripts/existing-dns.sh target/release/ordns <diretório vazio>   # com os servidores DNS de hoje
 cargo run --release -p ordns-zkp --features prove --example prove_bench
@@ -16,7 +17,7 @@ scripts/real-proof-e2e.sh <ordns com --features prove> <diretório vazio>
 **Máquina:** virtual, 4 núcleos Intel Xeon a 2,3 GHz, 15 GB de memória, Linux 6.18, sem GPU. Clientes, 15 nós e a
 linha de base DNS dividem essa máquina, sem outra carga durante a medição, exceto onde se diz o contrário.
 
-**Código medido:** commit `f96b7b5`. Depois dele, o nó passou a usar outra versão da biblioteca que codifica mensagens
+**Código medido:** commit `f96b7b5`, exceto a seção "Hierarquia", que é posterior. Depois dele, o nó passou a usar outra versão da biblioteca que codifica mensagens
 DNS (hickory 0.26). As tabelas não foram refeitas; o caminho das respostas em cache não usa essa biblioteca.
 
 **Rede emulada:** todo enlace passa por um proxy que atrasa, descarta e conta octetos. RTT em ms a partir do
@@ -42,7 +43,46 @@ um RTT (20 ms) em "nome novo". Do lado do ORDNS, as provas são de laboratório 
 **subestima os octetos** das publicações. Leituras não trazem a prova, só o seu resumo. Octetos são a carga de transporte, sem
 cabeçalhos IP, UDP ou TCP.
 
+## Hierarquia
+
+Mesma rede emulada. Cada zona tem dois servidores, a 20 e a 120 ms. Um domínio por dono, 40 donos, registros com TTL de
+300 s.
+
+| Operação | n | p50 ms | p95 ms | p99 ms |
+|---|---|---|---|---|
+| raiz autoriza um TLD, até a finalidade | 12 | 1352.2 | 2374.3 | 2374.3 |
+| TLD autoriza um domínio, em todos os servidores dele | 40 | 123.9 | 124.6 | 125.0 |
+| dono publica a zona pela primeira vez, em todos | 40 | 146.4 | 359.2 | 826.2 |
+| dono publica um registro, em todos | 40 | 124.1 | 125.0 | 125.1 |
+| resolvedor em uso percebe a mudança (TTL 300 s) | 20 | 1390.3 | 1927.2 | 2053.1 |
+| consulta, cliente recém-iniciado e sem memória | 40 | 434.8 | 523.6 | 612.6 |
+| consulta, domínio nunca visto | 39 | 45.7 | 47.0 | 48.2 |
+| consulta, outro nome de um domínio visto | 39 | 22.9 | 24.9 | 25.0 |
+| consulta repetida | 39 | 0.0 | 0.0 | 0.0 |
+| sem raiz nem TLD: primeira consulta após reiniciar | 1 | 48.1 | 48.1 | 48.1 |
+| sem raiz nem TLD: nome nunca visto de domínio visto | 38 | 23.3 | 24.0 | 24.1 |
+
+- **Publicar custa uma ida e volta ao servidor mais distante** (120 ms). No modo opaco, com prova de laboratório, são
+  1,4 s até a finalidade; com prova real, mais de uma hora.
+- **Primeira consulta a um domínio:** uma ida ao TLD e uma ao domínio, 46 ms. Outro nome dele: uma ida, 23 ms.
+- **O início sem memória custa 435 ms** porque inclui abrir conexões e conferir o checkpoint da raiz com vários nós.
+- A mudança é percebida por perguntas a cada 2 s, daí a média próxima de 1 s e o máximo próximo de 2 s.
+- "Sem raiz nem TLD" foi medido depois de desligar todos eles, com um cliente que só tinha o que gravou em disco.
+- As linhas com n = 12 e n = 1 têm poucos dados: os percentis altos delas não dizem muito.
+
+Sem rede, o custo de uma zona grande, com 20 mudanças de um nome cada:
+
+| Nomes na zona | criar e assinar tudo, s | mudar um nome, ms | servidor confere e grava a mudança, ms | envio da mudança, octetos |
+|---|---|---|---|---|
+| 1000 | 0.01 | 0.2 | 0.2 | 585 |
+| 10000 | 0.13 | 0.2 | 0.2 | 585 |
+| 100000 | 1.14 | 0.3 | 0.2 | 587 |
+
+O custo de uma mudança quase não depende do tamanho da zona. Zonas maiores que 100 mil nomes não foram medidas.
+
 ## Latência
+
+Esta seção e as seguintes, até a ponte, medem o **modo opaco**.
 
 | Cenário | n | p50 ms [IC 95 %] | p95 ms | p99 ms | octetos/consulta | falhas |
 |---|---|---|---|---|---|---|
@@ -224,6 +264,9 @@ ainda não foi ensaiado.
 | Snapshot incompleto ou adulterado | `replicas_recover_from_disk_and_from_snapshot` |
 | Indisponibilidade de avaliadores ou relays | `availability_thresholds`; tabela de perdas |
 | Correlação lateral entre zonas | tabela de correlação |
+| TLD ou domínio que assina pelo que não é seu | `only_holders_change_what_is_theirs`, `authority_flows_down_from_the_root` |
+| Raiz e TLD fora do ar | `nothing_below_depends_on_the_servers_above_being_there`; `scripts/existing-dns.sh` |
+| Assinatura de zona vencida | `expiry_ends_records_but_not_delegations` |
 | Downgrade para DNS | `stub_speaks_dns_and_never_downgrades`; `scripts/existing-dns.sh`, com servidores de terceiros |
 | Resposta em cache depois de mudar ou ser revogada | `bridge_caches_exactly_while_true` |
 | Réplica que mente numa leitura homomórfica | `lying_nodes_cannot_deceive_a_client`, `pir::tests::homomorphic` |

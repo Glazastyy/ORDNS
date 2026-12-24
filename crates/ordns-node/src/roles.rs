@@ -363,7 +363,10 @@ impl Gateway {
             | Request::PirIndex { .. }
             | Request::PirQuery { .. }
             | Request::HePirQuery { .. }
-            | Request::Governance { .. }) => self.caller.call(target, r, Duration::from_secs(75)).await,
+            | Request::Governance { .. }
+            | Request::RootChange { .. }
+            | Request::RootZone { .. }
+            | Request::Resolve { .. }) => self.caller.call(target, r, Duration::from_secs(75)).await,
             _ => Err(Error::Malformed("request may not be relayed".into())),
         }
     }
@@ -379,7 +382,7 @@ impl Service for Gateway {
         // Failures travel inside too, or the relay would learn outcomes.
         let (resp, floor) = match Inner::from_cbor(&plain) {
             Ok(i) => {
-                let read = matches!(i.request, Request::Get { .. });
+                let read = matches!(i.request, Request::Get { .. } | Request::Resolve { .. });
                 (self.forward(&i).await, if read { self.read_floor } else { 0 })
             }
             Err(e) => (Err(e), 0),

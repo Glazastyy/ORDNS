@@ -288,22 +288,8 @@ impl Zone {
 
 /// Parses `TYPE TTL VALUE`, e.g. `A 300 192.0.2.10` or `MX 300 10 mx.example`.
 pub fn parse_rr(s: &str) -> Result<(u64, RData)> {
-    let mut it = s.trim().splitn(3, char::is_whitespace);
-    let (t, ttl, v) = (it.next(), it.next(), it.next());
-    let (Some(t), Some(ttl), Some(v)) = (t, ttl, v.map(str::trim)) else {
-        bail!("expected `TYPE TTL VALUE`, got `{s}`");
-    };
-    let data = match t.parse::<RrType>()? {
-        RrType::A => RData::A(v.parse::<std::net::Ipv4Addr>()?.octets()),
-        RrType::Aaaa => RData::Aaaa(v.parse::<std::net::Ipv6Addr>()?.octets()),
-        RrType::Cname => RData::Cname(Name::parse(v)?),
-        RrType::Mx => {
-            let (p, n) = v.split_once(char::is_whitespace).context("MX needs `PREFERENCE HOST`")?;
-            RData::Mx(p.parse::<u16>()?.into(), Name::parse(n.trim())?)
-        }
-        RrType::Txt => RData::Txt(v.as_bytes().to_vec()),
-    };
-    Ok((ttl.parse()?, data))
+    let (ttl, d) = ordns_core::rdata::parse_record(s).with_context(|| format!("in `{s}`"))?;
+    Ok((ttl.into(), d))
 }
 
 /// Groups records by type. Records of one set must agree on their TTL.
@@ -317,16 +303,6 @@ pub fn group(rrs: Vec<(u64, RData)>) -> Result<Vec<RRset>> {
         s.values.push(d);
     }
     Ok(m.into_values().collect())
-}
-
-pub fn format_rdata(d: &RData) -> String {
-    match d {
-        RData::A(a) => std::net::Ipv4Addr::from(*a).to_string(),
-        RData::Aaaa(a) => std::net::Ipv6Addr::from(*a).to_string(),
-        RData::Cname(n) => n.to_string(),
-        RData::Mx(p, n) => format!("{p} {n}"),
-        RData::Txt(t) => format!("\"{}\"", t.escape_ascii()),
-    }
 }
 
 /// A registration authority: its key and what it has issued.

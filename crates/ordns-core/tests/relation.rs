@@ -57,6 +57,7 @@ impl World {
             governance_keys: vec![key(8).verifying_key().to_bytes()],
             governance_threshold: 1,
             migrated_scopes: vec![],
+            top_level: vec![],
             params: Params::default(),
         };
         m.validate().unwrap();
@@ -92,7 +93,7 @@ impl World {
     fn change(&self, n: &str) -> Change {
         Change {
             name: name(n),
-            rrsets: vec![RRset { rtype: RrType::A, ttl: 300, values: vec![RData::A([192, 0, 2, 10])] }],
+            rrsets: vec![RRset { rtype: RrType::A, ttl: 300, values: vec![RData::a([192, 0, 2, 10])] }],
             expires_at: NOW + 5 * DAY,
             quota_epoch: NOW / DAY,
             quota_index: 3,
@@ -310,10 +311,10 @@ fn padding_hides_length_within_a_class() {
             .0
             .len()
     };
-    let short = len(vec![RData::Txt(b"a".to_vec())], 0);
-    assert_eq!(short, len(vec![RData::Txt(vec![b'a'; 200])], 0));
-    assert_eq!(len(vec![RData::Txt(vec![b'a'; 1200])], 0), 4096 + 16);
-    assert_eq!(len(vec![RData::Txt(b"a".to_vec())], 16384), 16384 + 16);
+    let short = len(vec![RData::txt(b"a")], 0);
+    assert_eq!(short, len(vec![RData::txt(&[b'a'; 200])], 0));
+    assert_eq!(len(vec![RData::txt(&vec![b'a'; 1200])], 0), 4096 + 16);
+    assert_eq!(len(vec![RData::txt(b"a")], 16384), 16384 + 16);
 }
 
 #[test]

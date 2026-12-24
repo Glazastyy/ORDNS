@@ -146,8 +146,16 @@ async fn serve_stream(
 ) {
     let read = async {
         let malformed = |s: &str| Error::Malformed(s.into());
-        let mut buf = vec![0u8; 2];
-        recv.read_exact(&mut buf).await.map_err(|_| malformed("truncated request"))?;
+        // Enough to tell the kind of request. Some are no longer than two octets.
+        let mut buf = vec![];
+        while buf.len() < 3 {
+            let mut b = [0; 3];
+            match recv.read(&mut b[buf.len()..]).await {
+                Ok(Some(n)) => buf.extend_from_slice(&b[buf.len()..buf.len() + n]),
+                Ok(None) => return Request::from_cbor(&buf),
+                Err(_) => return Err(malformed("truncated request")),
+            }
+        }
         let rest = recv.read_to_end(request_limit(&buf)).await.map_err(|_| malformed("request too large"))?;
         buf.extend(rest);
         Request::from_cbor(&buf)

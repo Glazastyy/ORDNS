@@ -9,10 +9,11 @@
 use crate::cache::Clock;
 use crate::client::{Answer, Basis, Client, Resolution};
 use crate::node::{now, Node};
+use crate::resolver::{Outcome, Resolver, Seen};
 use crate::state::State;
 use anyhow::{bail, Context, Result};
 use hickory_proto::op::{Message, MessageType, OpCode, ResponseCode};
-use hickory_proto::rr::rdata::{A, AAAA, CNAME, MX, NS, SOA, TXT};
+use hickory_proto::rr::rdata::{NS, SOA, TXT};
 use hickory_proto::rr::{self, DNSClass, RecordType};
 use ordns_core::hash::Hash;
 use ordns_core::name::Name;
@@ -38,6 +39,8 @@ const NEGATIVE_TTL: u32 = 30;
 const FAILURE_TTL: u64 = 1;
 /// Lookups in progress before new ones are refused.
 const PENDING: usize = 4096;
+/// Longest use of what a legacy resolver said, in seconds.
+const RECHECK_LEGACY: u64 = 60;
 const SHARDS: usize = 64;
 
 #[derive(Clone, Debug)]
@@ -75,10 +78,17 @@ struct Ready {
     question: usize,
     /// Positions of the TTLs in `wire`.
     ttls: Vec<u16>,
-    /// `None` for failures.
+    /// What it rests on, in a scope outside the hierarchy.
     basis: Option<Basis>,
+    /// The versions of the zones that it rests on, in the hierarchy.
+    seen: Vec<Seen>,
+    failed: bool,
     /// Unusable from this moment on.
     until: u64,
+    /// When what it rests on expires.
+    deadline: u64,
+    /// Worth renewing while in use.
+    lasting: bool,
     /// Version of the state it was last found to agree with.
     version: AtomicU64,
     /// A renewal is under way.
@@ -101,8 +111,18 @@ struct Counters {
     failures: AtomicU64,
 }
 
+/// What will be sent, before encoding.
+struct Produced {
+    message: Message,
+    until: u64,
+    deadline: u64,
+    basis: Option<Basis>,
+    seen: Vec<Seen>,
+}
+
 pub struct Front {
-    client: Client,
+    pub resolver: Arc<Resolver>,
+    client: Arc<Client>,
     replica: Option<Arc<Node>>,
     opts: FrontOptions,
     hasher: ahash::RandomState,
@@ -200,7 +220,7 @@ impl Ready {
         out[HEADER..HEADER + q.raw.len()].copy_from_slice(q.raw);
         if whole {
             // Records never outlive what they rest on.
-            let left = self.basis.as_ref().map_or(u64::MAX, |b| b.until.saturating_sub(now));
+            let left = self.deadline.saturating_sub(now);
             for &i in &self.ttls {
                 let t: &mut [u8] = &mut out[i as usize..i as usize + 4];
                 let ttl = u32::from_be_bytes((&*t).try_into().unwrap());
@@ -220,35 +240,34 @@ impl Ready {
 }
 
 fn host(n: &Name) -> Result<rr::Name> {
-    Ok(rr::Name::from_ascii(format!("{n}."))?)
+    Ok(rr::Name::from_labels(n.labels())?)
 }
 
 fn to_dns(name: &Name, set: &RRset, max_ttl: u32) -> Result<Vec<rr::Record>> {
     let owner = host(name)?;
     let ttl = set.ttl.min(max_ttl.into()) as u32;
-    set.values
-        .iter()
-        .map(|v| {
-            let data = match v {
-                RData::A(a) => rr::RData::A(A((*a).into())),
-                RData::Aaaa(a) => rr::RData::AAAA(AAAA((*a).into())),
-                RData::Cname(n) => rr::RData::CNAME(CNAME(host(n)?)),
-                RData::Mx(p, n) => rr::RData::MX(MX::new(*p as u16, host(n)?)),
-                RData::Txt(t) if t.is_empty() => rr::RData::TXT(TXT::try_new([&b""[..]].into_iter())?),
-                RData::Txt(t) => rr::RData::TXT(TXT::try_new(t.chunks(255))?),
-            };
-            Ok(rr::Record::from_rdata(owner.clone(), ttl, data))
-        })
-        .collect()
+    // As opaque octets: right for every type, and nothing to convert.
+    let data = |v: &RData| rr::RData::Unknown {
+        code: RecordType::from(set.rtype.0),
+        rdata: if v.wire().is_empty() {
+            rr::rdata::NULL::new()
+        } else {
+            rr::rdata::NULL::with(v.wire().to_vec())
+        },
+    };
+    Ok(set.values.iter().map(|v| rr::Record::from_rdata(owner.clone(), ttl, data(v))).collect())
 }
 
 impl Front {
-    /// Verifies answers through the network, on behalf of this host.
-    pub fn new(client: Client, opts: FrontOptions) -> Self {
+    /// Verifies answers through the network, on behalf of this host, or
+    /// takes them from the replica that the client has.
+    pub fn new(resolver: Resolver, opts: FrontOptions) -> Self {
         let per_shard = opts.answers.div_ceil(SHARDS);
+        let client = resolver.client.clone();
         Front {
+            replica: client.local.clone(),
             client,
-            replica: None,
+            resolver: Arc::new(resolver),
             opts,
             hasher: ahash::RandomState::new(),
             shards: (0..SHARDS).map(|_| Shard(RwLock::new(Clock::new(per_shard)))).collect(),
@@ -257,13 +276,6 @@ impl Front {
             slots: Arc::new(Semaphore::new(PENDING)),
             counters: Counters::default(),
         }
-    }
-
-    /// Answers from a replica running in this process.
-    pub fn with_replica(client: Client, node: Arc<Node>, opts: FrontOptions) -> Self {
-        let mut f = Front::new(client.with_replica(node.clone()), opts);
-        f.replica = Some(node);
-        f
     }
 
     fn shard(&self, key: &[u8]) -> &RwLock<Clock<Key, Arc<Ready>>> {
@@ -286,10 +298,10 @@ impl Front {
     }
 
     fn usable(&self, r: &Ready, now: u64) -> bool {
-        if now >= r.until {
+        if now >= r.until || !r.seen.iter().all(|s| s.current(now)) {
             return false;
         }
-        let Some(node) = &self.replica else { return true };
+        let (Some(node), Some(b)) = (&self.replica, &r.basis) else { return true };
         let (version, fresh_until) = node.pulse();
         if now > fresh_until {
             return false;
@@ -297,7 +309,6 @@ impl Front {
         if r.version.load(Relaxed) == version {
             return true;
         }
-        let Some(b) = &r.basis else { return true };
         let Some(v) = self.view(node, version) else { return false };
         let s = &v.state;
         let holds = b.configuration == v.configuration
@@ -326,12 +337,10 @@ impl Front {
         true
     }
 
-    /// Without a replica, answers in use are renewed shortly before they
-    /// can no longer be vouched for.
+    /// Answers in use are renewed shortly before they can no longer be
+    /// vouched for, unless a replica says when they change.
     fn renew(self: &Arc<Self>, r: &Arc<Ready>, key: &[u8], now: u64) {
-        let Some(b) = r.basis.as_ref().filter(|_| self.replica.is_none()) else { return };
-        let soon = r.until.saturating_sub(now) < 10 && b.until > r.until;
-        if !soon || r.renewing.swap(true, Relaxed) {
+        if !r.lasting || r.until.saturating_sub(now) >= 10 || r.renewing.swap(true, Relaxed) {
             return;
         }
         let Ok(rt) = tokio::runtime::Handle::try_current() else { return };
@@ -340,7 +349,7 @@ impl Front {
             let Ok(_slot) = front.slots.clone().try_acquire_owned() else { return };
             let new = front.produce(&key).await;
             // A failure must not displace what is still true.
-            if new.basis.is_some() {
+            if !new.failed {
                 front.shard(&key).write().unwrap().insert(key, new);
             }
         });
@@ -359,18 +368,17 @@ impl Front {
         self.counters.misses.fetch_add(1, Relaxed);
         let name = wire_name(q.key);
         if let Some(up) = self.opts.legacy {
-            match self.client.configuration().await {
-                Ok(m) => {
-                    let ours = |n: &Name| m.migrated_scopes.iter().any(|s| n.is_within(s));
-                    // A name we cannot canonicalize cannot exist here.
+            match self.resolver.root(false).await {
+                Ok(root) => {
+                    let ours = |n: &Name| root.flat(n).is_some() || root.find(n).is_some();
                     if !name.as_ref().is_some_and(ours) {
                         return forward(up, packet, udp).await;
                     }
                 }
-                // Without a verified scope list, forwarding could be a
+                // Without a verified root zone, forwarding could be a
                 // downgrade. Fail closed.
                 Err(e) => {
-                    warn!("cannot verify migrated scopes: {e}");
+                    warn!("cannot verify the root zone: {e}");
                     return Some(refuse(packet, &q, ResponseCode::ServFail));
                 }
             }
@@ -416,32 +424,40 @@ impl Front {
         let (raw, code) = key.split_at(key.len() - 2);
         let rtype = RecordType::from(u16::from_be_bytes([code[0], code[1]]));
         let name = wire_name(key).expect("checked by the caller");
-        let fresh = |r: &Resolution| match self.replica {
-            Some(_) => r.basis.until,
-            None => r.basis.until.min(r.checkpoint.commit_time + self.freshness()),
-        };
         // Unsupported types still need NXDOMAIN/NODATA; any known type that
         // the caller did not ask for answers that question.
-        let (known, wanted) = match RrType::from_code(u16::from(rtype).into()) {
-            Ok(t) => (t, true),
-            Err(_) => (RrType::Txt, false),
+        let (known, wanted) = match RrType(rtype.into()) {
+            t if t.is_data() || t == RrType::ANY => (t, true),
+            _ => (RrType::TXT, false),
         };
         let r = async {
-            let res = self.client.resolve(&name, known).await?;
-            let scope = self.scope(&name).await;
-            let m = self.message(&name, rtype, wanted, &res.answer, scope.as_ref());
-            anyhow::Ok((m?, fresh(&res), Some(res.basis)))
+            let root = self.resolver.root(false).await?;
+            match root.find(&name) {
+                Some(_) => self.hierarchical(&name, rtype, known, wanted).await,
+                None => self.flat(&name, rtype, known, wanted).await,
+            }
         };
-        let (mut m, until, basis) = r.await.unwrap_or_else(|e| {
+        let r = r.await;
+        let failed = r.is_err();
+        let p = r.unwrap_or_else(|e| {
             self.counters.failures.fetch_add(1, Relaxed);
             warn!("resolution failed: {e}");
-            let mut m = Message::query();
-            m.metadata.response_code = ResponseCode::ServFail;
-            (m, now() + FAILURE_TTL + 1, None)
+            let mut message = Message::query();
+            message.metadata.response_code = ResponseCode::ServFail;
+            Produced {
+                message,
+                until: now() + FAILURE_TTL + 1,
+                deadline: u64::MAX,
+                basis: None,
+                seen: vec![],
+            }
         });
+        let Produced { message: mut m, until, deadline, basis, seen } = p;
+        let replicated = basis.is_some() && self.replica.is_some();
+        let lasting = !failed && !replicated && until >= now() + 20 && deadline > until;
         m.metadata.message_type = MessageType::Response;
         m.metadata.recursion_available = true;
-        m.metadata.authoritative = basis.is_some();
+        m.metadata.authoritative = !failed;
         let mut wire = m.to_vec().unwrap_or_default();
         wire.resize(wire.len().max(HEADER), 0);
         // The question goes in as raw octets; compressed names point at it,
@@ -457,19 +473,94 @@ impl Front {
             question,
             ttls,
             basis,
+            seen,
+            failed,
             until,
+            deadline,
+            lasting,
             version: AtomicU64::new(version),
             renewing: AtomicBool::new(false),
         })
     }
 
-    fn freshness(&self) -> u64 {
-        self.client.freshness()
+    async fn flat(&self, name: &Name, rtype: RecordType, known: RrType, wanted: bool) -> Result<Produced> {
+        let res: Resolution = self.client.resolve(name, known).await?;
+        let scope = self.scope(name).await;
+        let message = self.message(name, rtype, wanted, &res.answer, scope.as_ref())?;
+        let deadline = res.basis.until;
+        let until = match self.replica {
+            Some(_) => deadline,
+            None => deadline.min(res.checkpoint.commit_time + self.client.freshness()),
+        };
+        Ok(Produced { message, until, deadline, basis: Some(res.basis), seen: vec![] })
+    }
+
+    async fn hierarchical(
+        &self,
+        name: &Name,
+        rtype: RecordType,
+        known: RrType,
+        wanted: bool,
+    ) -> Result<Produced> {
+        let mut o: Outcome = self.resolver.resolve(name, known).await?;
+        let mut m = Message::query();
+        m.add_query(hickory_proto::op::Query::query(host(name)?, rtype));
+        let mut code = if o.nxdomain { ResponseCode::NXDomain } else { ResponseCode::NoError };
+        if let Some(to) = o.legacy.take() {
+            // An alias to where the hierarchy does not reach. Without anybody
+            // to ask, the alias is the answer, and who asked goes on.
+            if let Some(up) = self.opts.legacy {
+                let mut q = Message::new(rand::random(), MessageType::Query, OpCode::Query);
+                q.metadata.recursion_desired = true;
+                q.add_query(hickory_proto::op::Query::query(host(&to)?, rtype));
+                let r = forward(up, &q.to_vec()?, false).await.context("the legacy resolver is silent")?;
+                let r = Message::from_vec(&r)?;
+                code = r.response_code;
+                for (n, s) in &o.answer {
+                    m.add_answers(to_dns(n, s, self.opts.max_ttl)?);
+                }
+                let mut ttl = RECHECK_LEGACY;
+                for mut a in r.answers {
+                    a.ttl = a.ttl.min(self.opts.max_ttl);
+                    ttl = ttl.min(a.ttl.into());
+                    m.add_answer(a);
+                }
+                m.metadata.response_code = code;
+                let until = o.until.min(now() + ttl.max(1));
+                return Ok(Produced { message: m, until, deadline: o.deadline, basis: None, seen: o.seen });
+            }
+            anyhow::ensure!(!o.answer.is_empty(), "{to} is still in conventional DNS");
+        }
+        // What we cannot name was not asked for, but aliases always were.
+        let alias = |s: &RRset| s.rtype == RrType::CNAME || s.rtype == RrType::DNAME;
+        for (n, s) in o.answer.iter().filter(|(_, s)| wanted || alias(s)) {
+            m.add_answers(to_dns(n, s, self.opts.max_ttl)?);
+        }
+        if let Some(zone) = o.zone.as_ref().filter(|_| !(o.found && wanted)) {
+            let (ttl, data) = match &o.soa {
+                Some(s) => {
+                    (s.ttl.min(s.values[0].soa_numbers().map_or(0, |n| n.1.into())), s.values[0].clone())
+                }
+                None => {
+                    let primary = Name::parse("ordns.invalid")?;
+                    let numbers = [3600, 600, 1_209_600, NEGATIVE_TTL];
+                    (NEGATIVE_TTL.into(), RData::soa(&primary, &primary, o.serial as u32, numbers))
+                }
+            };
+            let set = RRset { rtype: RrType::SOA, ttl, values: vec![data] };
+            let soa = to_dns(zone, &set, self.opts.max_ttl)?;
+            if rtype == RecordType::SOA && zone == name {
+                m.add_answers(soa);
+            } else {
+                m.add_authorities(soa);
+            }
+        }
+        m.metadata.response_code = code;
+        Ok(Produced { message: m, until: o.until, deadline: o.deadline, basis: None, seen: o.seen })
     }
 
     async fn scope(&self, name: &Name) -> Option<Name> {
-        let m = self.client.configuration().await.ok()?;
-        m.migrated_scopes.iter().find(|s| name.is_within(s)).cloned()
+        self.resolver.root(false).await.ok()?.flat(name).cloned()
     }
 
     fn message(
@@ -510,7 +601,7 @@ impl Front {
             Answer::NxDomain { aliases } if apex => (aliases, ResponseCode::NoError, false),
             Answer::NxDomain { aliases } => (aliases, ResponseCode::NXDomain, false),
         };
-        for (n, s) in sets.iter().filter(|(_, s)| wanted || s.rtype == RrType::Cname) {
+        for (n, s) in sets.iter().filter(|(_, s)| wanted || s.rtype == RrType::CNAME) {
             m.add_answers(to_dns(n, s, self.opts.max_ttl)?);
         }
         if !(found && wanted) {
@@ -537,12 +628,10 @@ impl Front {
             [one] if one.query_class() == DNSClass::CH && one.query_type() == RecordType::TXT => {
                 let text = match one.name().to_ascii().to_ascii_lowercase().as_str() {
                     // For plugins, to route by the governed list of scopes.
-                    "scopes.ordns." => self
-                        .client
-                        .configuration()
-                        .await
-                        .ok()
-                        .map(|m| m.migrated_scopes.iter().map(|s| format!("{s}.")).collect()),
+                    "scopes.ordns." => {
+                        let all = self.resolver.root(false).await.ok().map(|r| r.names());
+                        all.map(|v| v.iter().map(|s| format!("{s}.")).collect())
+                    }
                     "stats.ordns." => Some(vec![self.stats()]),
                     _ => None,
                 };
@@ -597,6 +686,7 @@ impl Front {
             sockets.push(bind(listen, true)?);
         }
         let tcp = TcpListener::bind(listen).await.with_context(|| format!("binding {listen}, TCP"))?;
+        tokio::spawn(Resolver::watch(Arc::downgrade(&self.resolver)));
         // Ends the threads when this future is dropped.
         let stop = Arc::new(AtomicBool::new(false));
         struct Stop(Arc<AtomicBool>);
@@ -660,18 +750,7 @@ impl Front {
 }
 
 fn wire_name(key: &[u8]) -> Option<Name> {
-    let (mut i, mut s) = (0, String::with_capacity(key.len()));
-    while key[i] != 0 {
-        let l = &key[i + 1..][..key[i] as usize];
-        // A dot inside a label would change the name.
-        if l.contains(&b'.') {
-            return None;
-        }
-        s.push_str(std::str::from_utf8(l).ok()?);
-        s.push('.');
-        i += l.len() + 1;
-    }
-    Name::parse(&s).ok()
+    Name::from_wire(&key[..key.len() - 2]).ok()
 }
 
 /// An empty answer with this code.
@@ -782,7 +861,8 @@ mod tests {
         };
         assert!(parse(&long(61), &mut [0; 257]).is_some());
         assert!(parse(&long(62), &mut [0; 257]).is_none());
-        assert!(wire_name(b"\x03a.b\x07example\x00\x00\x01").is_none(), "dot inside a label");
+        let dotted = wire_name(b"\x03a.b\x07example\x00\x00\x01").unwrap();
+        assert_eq!(dotted.labels().count(), 2, "a dot inside a label separates nothing");
     }
 
     #[test]
@@ -790,7 +870,7 @@ mod tests {
         let name = Name::parse("www.exemplo.example").unwrap();
         let mut m = Message::query();
         m.add_query(hickory_proto::op::Query::query(host(&name).unwrap(), RecordType::A));
-        let values = (0..40).map(|i| RData::A([192, 0, 2, i])).collect();
+        let values = (0..40).map(|i| RData::a([192, 0, 2, i])).collect();
         m.add_answers(to_dns(&name, &RRset { rtype: RrType::A, ttl: 300, values }, 200).unwrap());
         m.metadata.message_type = MessageType::Response;
         let wire = m.to_vec().unwrap();
@@ -801,7 +881,11 @@ mod tests {
             wire,
             question,
             basis: Some(basis),
+            seen: vec![],
+            failed: false,
             until: 1000,
+            deadline: 1000,
+            lasting: false,
             version: AtomicU64::new(0),
             renewing: AtomicBool::new(false),
         };

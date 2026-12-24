@@ -58,6 +58,27 @@ impl<K: Hash + Eq + Clone, V> Clock<K, V> {
         self.index.insert(key, i);
     }
 
+    pub fn get_mut<Q: Hash + Eq + ?Sized>(&mut self, key: &Q) -> Option<&mut V>
+    where
+        K: Borrow<Q>,
+    {
+        self.index.get(key).map(|i| &mut self.slots[*i].value)
+    }
+
+    pub fn remove<Q: Hash + Eq + ?Sized>(&mut self, key: &Q)
+    where
+        K: Borrow<Q>,
+    {
+        let Some(i) = self.index.remove(key) else { return };
+        self.slots.swap_remove(i);
+        if let Some(moved) = self.slots.get(i) {
+            self.index.insert(moved.key.clone(), i);
+        }
+        if self.hand >= self.slots.len() {
+            self.hand = 0;
+        }
+    }
+
     pub fn clear(&mut self) {
         (self.index, self.slots, self.hand) = (HashMap::default(), vec![], 0);
     }
@@ -88,6 +109,13 @@ mod tests {
         assert_eq!(c.get(&1), None);
         c.insert(0, 7);
         assert_eq!(c.get(&0), Some(&7));
+        for i in 9_950..9_970 {
+            c.remove(&i);
+            assert!(c.get(&i).is_none() && c.index.len() == c.len());
+        }
+        c.slots.iter().enumerate().for_each(|(i, s)| assert_eq!(c.index[&s.key], i));
+        (0..500).for_each(|i| c.insert(i, i));
+        assert!(c.len() == 100 && c.index.len() == 100);
         c.clear();
         assert!(c.is_empty() && c.get(&0).is_none());
     }

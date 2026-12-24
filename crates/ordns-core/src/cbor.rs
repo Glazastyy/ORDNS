@@ -9,7 +9,7 @@
 
 use crate::error::{malformed, Result};
 
-const MAX_DEPTH: usize = 12;
+const MAX_DEPTH: usize = 24;
 
 #[derive(Default)]
 pub struct Writer(pub Vec<u8>);

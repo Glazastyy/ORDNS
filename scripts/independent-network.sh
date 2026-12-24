@@ -59,10 +59,10 @@ for _ in $(seq 60); do "$ordns" status >/dev/null 2>&1 && break; sleep 0.5; done
 "$ordns" status
 
 say "publishing and resolving through the relay"
-"$ordns" zone init zone.json empresa.example --recovery recovery.json
+"$ordns" opaque init zone.json empresa.example --recovery recovery.json
 "$ordns" registrar issue zone.json.request --out grant.json --registrar registrar.json
-"$ordns" zone install zone.json grant.json
-"$ordns" zone set zone.json api.empresa.example "A 300 192.0.2.10" --oblivious
+"$ordns" opaque install zone.json grant.json
+"$ordns" opaque set zone.json api.empresa.example "A 300 192.0.2.10" --oblivious
 "$ordns" resolve api.empresa.example A --oblivious | tee answer
 grep -q 192.0.2.10 answer
 
@@ -78,9 +78,9 @@ echo "superseded shares erased"
 "$ordns" resolve api.empresa.example A --fresh --no-cache | grep -q 192.0.2.10
 
 say "recovering the zone with the offline key"
-"$ordns" zone recover recovery.json zone2.json
+"$ordns" opaque recover recovery.json zone2.json
 "$ordns" registrar recover zone2.json.request --out grant2.json --registrar registrar.json
-"$ordns" zone install zone2.json grant2.json
-"$ordns" zone set zone2.json api.empresa.example "A 300 192.0.2.20"
+"$ordns" opaque install zone2.json grant2.json
+"$ordns" opaque set zone2.json api.empresa.example "A 300 192.0.2.20"
 "$ordns" resolve api.empresa.example A --fresh | grep -q 192.0.2.20
 echo PASSED

@@ -1,3 +1,6 @@
+#[path = "cli/zones.rs"]
+mod zones;
+
 use anyhow::{bail, ensure, Context, Result};
 use clap::{Args, Parser, Subcommand};
 use ed25519_dalek::SigningKey;
@@ -11,9 +14,9 @@ use ordns_node::ceremony::{self, Participant, Seat};
 use ordns_node::client::{Answer, Cache, Client, Options, Privacy};
 use ordns_node::config::*;
 use ordns_node::devnet::{self, Plan};
-use ordns_node::import;
 use ordns_node::msg::Receipt;
 use ordns_node::node::now;
+use ordns_node::resolver::Resolver;
 use ordns_node::setup::*;
 use ordns_node::stub::{Front, FrontOptions};
 use ordns_node::zone::*;
@@ -43,6 +46,10 @@ struct Net {
     #[arg(long, value_enum, env = "ORDNS_PRIVATE", value_name = "MODE")]
     #[arg(num_args = 0..=1, require_equals = true, default_value = "off", default_missing_value = "he")]
     private: Privacy,
+    /// Leave resolution to the public resolvers of the directory and verify
+    /// what they prove, instead of asking the servers of each zone.
+    #[arg(long, env = "ORDNS_RESOLVER")]
+    resolver: bool,
     /// Accept a network whose proofs are forgeable. Laboratory use only.
     #[arg(long, env = "ORDNS_INSECURE_LAB_PROOFS")]
     insecure_lab_proofs: bool,
@@ -66,11 +73,15 @@ impl Net {
     fn client(&self) -> Result<Client> {
         Client::new(read_json(&self.directory)?, self.options())
     }
+    fn resolver(&self) -> Result<Resolver> {
+        Resolver::new(Arc::new(self.client()?), None)
+    }
     fn options(&self) -> Options {
         let state = self.state.clone().unwrap_or_else(|| self.directory.with_file_name("client-state.cbor"));
         Options {
             oblivious: self.oblivious,
             privacy: self.private,
+            via: self.resolver,
             insecure_lab_proofs: self.insecure_lab_proofs,
             cache: (!self.no_cache).then(|| Cache {
                 file: state.with_extension("cache"),
@@ -126,7 +137,7 @@ enum Cmd {
     /// Create a node of your own, to join or found a network.
     #[command(name = "node-init")]
     NodeInit {
-        /// evaluator, validator, replica, relay or gateway.
+        /// evaluator, validator, replica, zones, resolver, relay or gateway.
         role: String,
         /// Secret node file; what others need goes to `<file>.public`.
         file: PathBuf,
@@ -162,9 +173,20 @@ enum Cmd {
         #[command(flatten)]
         net: Net,
     },
-    /// Manage a zone as its holder.
+    /// Manage the root zone: who serves each top-level domain.
     #[command(subcommand)]
-    Zone(ZoneCmd),
+    Root(zones::RootCmd),
+    /// Manage a zone as its holder: a top-level domain, a domain or a
+    /// subdomain.
+    #[command(subcommand)]
+    Zone(zones::ZoneCmd),
+    /// Set up a server of zones.
+    #[command(subcommand)]
+    Server(zones::ServerCmd),
+    /// Manage names in a scope outside the hierarchy, where a zero-knowledge
+    /// proof accompanies every change and nobody learns whose it is.
+    #[command(subcommand)]
+    Opaque(ZoneCmd),
     /// Act as a registration authority.
     #[command(subcommand)]
     Registrar(RegistrarCmd),
@@ -281,8 +303,12 @@ enum Devnet {
         dir: PathBuf,
         #[arg(long, default_value_t = 7400)]
         base_port: u16,
-        /// Namespace the bundled registration authority may certify.
+        /// Top-level domain to create, with two servers.
         #[arg(long, default_value = "example")]
+        tld: String,
+        /// Scope outside the hierarchy, for the bundled registration
+        /// authority.
+        #[arg(long, default_value = "opaque")]
         scope: String,
         /// Forgeable instant proofs instead of real zero-knowledge ones.
         #[arg(long)]
@@ -331,9 +357,6 @@ enum ZoneCmd {
         #[command(flatten)]
         net: Net,
     },
-    /// Publish a zone from the server that is authoritative for it today, by
-    /// zone transfer. Editing goes on there, as before.
-    Sync(Sync),
     /// Republish the whole inventory: renews leases, and migrates it after a
     /// key generation change or a new grant.
     Renew {
@@ -343,41 +366,6 @@ enum ZoneCmd {
     },
     /// List the local inventory.
     List { file: PathBuf },
-}
-
-#[derive(Args)]
-struct Sync {
-    file: PathBuf,
-    /// The authoritative server. It must allow transfers to this host.
-    #[arg(long)]
-    from: SocketAddr,
-    /// File with the transfer key, `[algorithm:]name:base64`. Without one,
-    /// whoever controls the path to the server controls the zone.
-    #[arg(long)]
-    tsig: Option<PathBuf>,
-    /// Keep following the server, looking for changes every so many seconds.
-    #[arg(long)]
-    every: Option<u64>,
-    /// Address to receive NOTIFY on, to follow changes at once.
-    #[arg(long, requires = "every")]
-    notify: Option<SocketAddr>,
-    /// Publications under way at once. Each real proof takes minutes on all
-    /// processors: leave it at one unless the proofs are laboratory ones.
-    #[arg(long, default_value_t = 1)]
-    parallel: usize,
-    /// Publish even if some records have no equivalent here.
-    #[arg(long)]
-    partial: bool,
-    /// Accept a transfer without most of the names published so far.
-    #[arg(long)]
-    allow_shrink: bool,
-    /// Only say what would be done.
-    #[arg(long)]
-    dry_run: bool,
-    #[arg(long, default_value_t = 7)]
-    lease_days: u64,
-    #[command(flatten)]
-    net: Net,
 }
 
 #[derive(Subcommand)]
@@ -698,7 +686,7 @@ fn found_network(f: Found) -> Result<()> {
     Ok(())
 }
 
-async fn zone(cmd: ZoneCmd) -> Result<()> {
+async fn opaque(cmd: ZoneCmd) -> Result<()> {
     match cmd {
         ZoneCmd::Init { file, apex, recovery } => {
             let apex = Name::parse(&apex)?;
@@ -743,29 +731,6 @@ async fn zone(cmd: ZoneCmd) -> Result<()> {
             let r = Zone::load(&file)?.publish(&net.client()?, &name, vec![], 7 * DAY).await?;
             finalized(&format!("{name} deleted"), &r, t);
         }
-        ZoneCmd::Sync(s) => {
-            let key = s.tsig.map(|p| std::fs::read_to_string(&p).with_context(|| p.display().to_string()));
-            let o = import::SyncOptions {
-                server: s.from,
-                key: key.transpose()?.map(|k| k.parse()).transpose()?,
-                partial: s.partial,
-                shrink: s.allow_shrink,
-                dry_run: s.dry_run,
-                parallel: s.parallel,
-                lease: s.lease_days * DAY,
-            };
-            let (mut z, client) = (Zone::load(&s.file)?, s.net.client()?);
-            match s.every.filter(|_| !s.dry_run) {
-                Some(t) => {
-                    let every = Duration::from_secs(t.max(1));
-                    import::follow(&mut z, &client, &o, every, s.notify).await?;
-                }
-                None => {
-                    let serial = import::sync(&mut z, &client, &o).await?;
-                    println!("{}: {} names, serial {serial}", z.file.apex, z.file.inventory.len());
-                }
-            }
-        }
         ZoneCmd::Renew { file, net } => {
             let (mut z, client) = (Zone::load(&file)?, net.client()?);
             // In random order: the sequence would otherwise link the objects
@@ -790,7 +755,7 @@ async fn zone(cmd: ZoneCmd) -> Result<()> {
 fn print_sets<'a>(sets: impl IntoIterator<Item = (&'a Name, &'a RRset)>) {
     for (n, s) in sets {
         for v in &s.values {
-            println!("{n}\t{}\t{}\t{}", s.ttl, s.rtype, format_rdata(v));
+            println!("{n}\t{}\t{}\t{}", s.ttl, s.rtype, v);
         }
     }
 }
@@ -873,13 +838,14 @@ async fn main() -> Result<()> {
         .with_writer(std::io::stderr)
         .init();
     match Cli::parse().cmd {
-        Cmd::Devnet(Devnet::Init { dir, base_port, scope, insecure_lab_proofs, tokens_required }) => {
+        Cmd::Devnet(Devnet::Init { dir, base_port, tld, scope, insecure_lab_proofs, tokens_required }) => {
             let scope = Name::parse(&scope)?;
             devnet::init(
                 &dir,
                 &Plan {
                     base_port,
                     scope,
+                    tld: Some(Name::parse(&tld)?),
                     lab_proofs: insecure_lab_proofs,
                     tokens_required,
                     ..Plan::default()
@@ -898,7 +864,10 @@ async fn main() -> Result<()> {
             wait_for(nodes).await?;
         }
         Cmd::Node { config } => wait_for(vec![devnet::start(&NodeConfig::load(&config)?).await?]).await?,
-        Cmd::Zone(c) => zone(c).await?,
+        Cmd::Root(c) => zones::root(c).await?,
+        Cmd::Zone(c) => zones::zone(c).await?,
+        Cmd::Server(c) => zones::server(c)?,
+        Cmd::Opaque(c) => opaque(c).await?,
         Cmd::Registrar(c) => registrar(c).await?,
         Cmd::Governance(c) => governance(c).await?,
         Cmd::Ceremony(c) => ceremony_cmd(c).await?,
@@ -927,8 +896,22 @@ async fn main() -> Result<()> {
             }
         }
         Cmd::Resolve { name, rtype, net } => {
-            let (client, t) = (net.client()?, Instant::now());
-            let r = client.resolve(&Name::parse(&name)?, rtype).await?;
+            let (r, name, t) = (net.resolver()?, Name::parse(&name)?, Instant::now());
+            if !r.root(false).await?.opaque(&name) {
+                let o = r.resolve(&name, rtype).await?;
+                print_sets(o.answer.iter().map(|(n, s)| (n, s)));
+                let status = match (&o.legacy, o.found, o.nxdomain) {
+                    (Some(n), ..) => format!("{n} is in conventional DNS"),
+                    (_, true, _) => "NOERROR".into(),
+                    (_, _, true) => "NXDOMAIN".into(),
+                    _ => "NODATA".into(),
+                };
+                let zone = o.zone.map_or(String::new(), |z| format!(", version {} of {z}", o.serial));
+                let stale = if o.stale { ", through delegations no longer renewed" } else { "" };
+                println!(";; {status}, verified{zone}{stale}, {:.0?}", t.elapsed());
+                return Ok(());
+            }
+            let r = r.client.resolve(&name, rtype).await?;
             let (status, sets) = match &r.answer {
                 Answer::Found { rrsets } => ("NOERROR", rrsets),
                 Answer::NoData { aliases } => ("NODATA", aliases),
@@ -943,7 +926,7 @@ async fn main() -> Result<()> {
             );
         }
         Cmd::Stub { listen, legacy, net } => {
-            Arc::new(Front::new(net.client()?, FrontOptions { legacy, ..FrontOptions::default() }))
+            Arc::new(Front::new(net.resolver()?, FrontOptions { legacy, ..FrontOptions::default() }))
                 .serve(listen)
                 .await?;
         }
@@ -961,8 +944,8 @@ async fn main() -> Result<()> {
             bridge::Bridge::open(dir, &b.db, opts, front)?.serve(b.listen).await?;
         }
         Cmd::Connect { server, bridge, net } => {
-            let (_, m) = net.client()?.status().await?;
-            print!("{}", bridge::snippet(server, bridge, &m.migrated_scopes));
+            let root = net.resolver()?.root(true).await?;
+            print!("{}", bridge::snippet(server, bridge, &root.names()));
         }
         Cmd::Status { net } => {
             let client = Arc::new(net.client()?);

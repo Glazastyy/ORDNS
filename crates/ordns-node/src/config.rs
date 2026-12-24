@@ -23,6 +23,10 @@ pub struct Directory {
     pub replicas: Vec<Peer>,
     #[serde(default)]
     pub relays: Vec<Peer>,
+    /// Servers that resolve for anyone and prove what they answer. They have
+    /// no authority: what they serve is signed by its owners.
+    #[serde(default)]
+    pub resolvers: Vec<Peer>,
     #[serde(default)]
     pub gateways: Vec<GatewayInfo>,
     /// Public keys of the evaluators' blind tokens, in index order.
@@ -50,7 +54,8 @@ impl Directory {
     }
     /// Nodes a gateway may forward to, addressed by position.
     pub fn targets(&self) -> Vec<Peer> {
-        self.evaluators.iter().chain(&self.validators).chain(&self.replicas).cloned().collect()
+        let v = self.evaluators.iter().chain(&self.validators).chain(&self.replicas);
+        v.chain(&self.resolvers).cloned().collect()
     }
 }
 
@@ -78,6 +83,9 @@ pub enum Role {
     Replica {
         db: PathBuf,
     },
+    /// Server of zones: of a top-level domain, of domains, or of any zone
+    /// that others own.
+    Zones(ZonesRole),
     Relay {
         gateway: Peer,
     },
@@ -89,6 +97,49 @@ pub enum Role {
         #[serde(default)]
         batch_ms: u64,
     },
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ZonesRole {
+    pub db: PathBuf,
+    /// Tags of zones accepted as they come, hexadecimal: those whose holders
+    /// arranged it with the operator.
+    pub admit: Vec<String>,
+    /// Accept any zone that proves its delegation from the root down.
+    pub open: bool,
+    /// Zones to look for and keep a copy of, by name.
+    pub follow: Vec<String>,
+    /// Other servers of the same zones: each gets what this one gets.
+    pub peers: Vec<Peer>,
+    /// Resolve any name for anyone.
+    pub resolve: bool,
+    pub shares: Vec<crate::domain::ZoneShare>,
+    /// Evaluations and resolutions allowed per source address and second.
+    pub rate_per_second: u32,
+    pub max_zones: usize,
+    /// Limit of all zones together.
+    pub max_mib: u64,
+    /// Seconds between looks for news that nobody announced.
+    pub poll: u64,
+}
+
+impl Default for ZonesRole {
+    fn default() -> Self {
+        ZonesRole {
+            db: "zones.db".into(),
+            admit: vec![],
+            open: false,
+            follow: vec![],
+            peers: vec![],
+            resolve: false,
+            shares: vec![],
+            rate_per_second: 200,
+            max_zones: 100_000,
+            max_mib: 4096,
+            poll: 30,
+        }
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]

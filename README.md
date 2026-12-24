@@ -1,11 +1,12 @@
 # ORDNS
 
-**Oblivious Replicated Domain Name System**: implementação em Rust do perfil experimental v0.1 da
-especificação *ORNS: Resolução de Nomes com Replicação Oblíqua e Estado Verificável* (21/12/2026).
+**Oblivious Replicated Domain Name System**: sistema de nomes em Rust, com criptografia de ponta a ponta entre quem
+administra um domínio e quem o consulta. Partiu do perfil experimental v0.1 da especificação *ORNS: Resolução de Nomes
+com Replicação Oblíqua e Estado Verificável* (21/12/2026) e acrescentou a ela a hierarquia de delegação do DNS.
 
-O namespace e as autoridades de registro continuam os de sempre. O que muda é a infraestrutura: réplicas
-guardam o estado completo sem conseguir ler nomes, tipos, valores ou a que zona cada objeto pertence, e
-clientes não precisam confiar em nenhuma delas.
+A autoridade desce como hoje: a raiz autoriza os TLDs, cada TLD autoriza os donos dos domínios, e cada dono administra o
+seu e pode delegar subdomínios. Os servidores guardam e entregam dados assinados e cifrados, e não têm chave que
+permita alterá-los. O cliente confere tudo, venha de quem vier.
 
 > **Pesquisa, não produção.** Nada aqui foi auditado, e a própria especificação ainda não tem redução de
 > segurança para a tVOPRF nem para o predicado NIZK. Veja [Limites](#limites).
@@ -19,31 +20,97 @@ cargo build --release
 export PATH="$PWD/target/release:$PATH"
 export ORDNS_INSECURE_LAB_PROOFS=true          # provas instantâneas e forjáveis; ver abaixo
 
-ordns devnet init --insecure-lab-proofs        # 7 avaliadores, 4 validadores, 2 réplicas, relay, gateway
+ordns devnet init --insecure-lab-proofs        # raiz (4 validadores), TLD `example` com 2 servidores, e o resto
 ordns devnet run &
 
-# Titular pede a zona; a autoridade de registro (AR) emite a credencial
-ordns zone init empresa.json empresa.example
-ordns registrar issue empresa.json.request --out grant.json
-ordns zone install empresa.json grant.json
+# 1. O dono do TLD `net` cria a chave dele e pede a autorização. A raiz concede.
+ordns node-init zones tld.node --listen 127.0.0.1:7500 --directory devnet/directory.json
+ordns zone init net.json net --server tld.node.public
+ordns server admit tld.node net.json.request
+ordns node tld.node &
+ordns root delegate net.json.request
+ordns zone publish net.json
 
-ordns zone set empresa.json api.empresa.example "A 300 192.0.2.10" "TXT 60 olá"
-ordns zone set empresa.json www.empresa.example "CNAME 300 api.empresa.example"
+# 2. O dono de `glazastov.net` faz o mesmo com o TLD
+ordns node-init zones meu.node --listen 127.0.0.1:7501 --directory devnet/directory.json
+ordns zone init glazastov.json glazastov.net --server meu.node.public
+ordns server admit meu.node glazastov.json.request
+ordns node meu.node &
+ordns zone delegate net.json glazastov.json.request
 
-ordns resolve www.empresa.example A
-ordns resolve www.empresa.example A --oblivious --private   # via relay OHTTP, com leitura homomórfica
+# 3. Daí em diante ele publica sozinho, direto nos servidores dele
+ordns zone set glazastov.json www.glazastov.net "A 300 192.0.2.7" "HTTPS 300 1 . alpn=h2"
+ordns zone load glazastov.json arquivo-mestre.txt           # ou uma zona inteira, no formato do BIND
+
+ordns resolve www.glazastov.net A
+ordns zone show glazastov.net                               # quem tem a autoridade, conferido desde a raiz
 ordns stub --listen 127.0.0.1:5353 &                        # DNS comum: dig @127.0.0.1 -p 5353 ...
-ordns registrar revoke empresa.example
 ```
+
+Um subdomínio é delegado do mesmo modo, do dono do domínio para outra pessoa: `ordns zone init loja.json
+loja.glazastov.net ...` e `ordns zone delegate glazastov.json loja.json.request`.
 
 `scripts/independent-network.sh target/release/ordns` mostra o caso sério: operadores que não confiam uns nos
 outros fundam uma rede, renovam a chave dos avaliadores e recuperam uma zona roubada.
 
+## Hierarquia
+
+| Quem | Assina | Servidores |
+|---|---|---|
+| Raiz | a lista de TLDs: chave e servidores de cada um | validadores finalizam a lista; réplicas a copiam |
+| TLD | a autorização de cada domínio: chave e servidores do dono | os do TLD |
+| Dono do domínio | os próprios registros e as delegações de subdomínios | os do dono, ou de quem ele contratar |
+| Resolvedor público (como 1.1.1.1) | nada | copia e entrega o que os outros assinaram, com a prova |
+
+- **Só a raiz usa consenso.** Publicar um registro é assinar a versão nova da zona e mandá-la aos servidores dela: uma
+  ida e volta. Autorizar um TLD leva por volta de 1,3 s ([medições](docs/avaliacao.md#hierarquia)).
+- **Mudanças são percebidas em uns 2 s**, e não ao fim do TTL. Quem tem respostas em cache pergunta às zonas em uso, em
+  lote, se há versão nova.
+- **`ordns node-init resolver`** cria um resolvedor público. `ordns resolve --resolver` pergunta a ele e confere a cadeia
+  de assinaturas desde a raiz, então ele não consegue inventar uma resposta.
+- **Troca de chave:** `ordns zone rotate`, novo pedido ao pai, e `ordns zone retire` depois que vencer o TTL da delegação
+  antiga.
+- **Nomes escondidos dos próprios servidores:** `ordns zone init --evaluator ...` divide entre avaliadores a chave que
+  leva de um nome ao índice dele. Sem isso, os índices podem ser calculados por quem conhece o domínio.
+
+### Quando a raiz ou o TLD caem
+
+Quem já resolveu um domínio guarda em disco as chaves e os servidores da raiz até ele. Se a raiz, o TLD ou os dois
+param, as consultas seguem indo direto aos servidores do domínio, inclusive para nomes nunca consultados e para
+registros alterados depois da queda. Isso vale também após reiniciar, e o dono continua publicando. As delegações não
+perdem o efeito por falta de renovação; só uma versão mais nova, assinada por quem tem a chave, as substitui.
+
+Para um domínio que o cliente **nunca** viu, ele precisa de alguém que tenha a delegação: o TLD ou um resolvedor público.
+Se o servidor do próprio domínio cair, valem as cópias em outros servidores e resolvedores, até vencer a assinatura da
+zona (14 dias, renovada por `ordns zone renew --every`).
+
+### Tipos de registro
+
+São 88 tipos, os da tabela da IANA com formato publicado, com leitura e escrita no formato dos arquivos mestres: A, AAAA,
+NS, CNAME, DNAME, SOA, PTR, MX, TXT, SRV, NAPTR, CAA, TLSA, SMIMEA, SSHFP, SVCB, HTTPS, URI, LOC, CERT, DS, DNSKEY,
+RRSIG, NSEC, NSEC3, OPENPGPKEY, os históricos (WKS, HINFO, X25, A6…) e os demais. Os que ainda não existem usam a
+notação da RFC 3597, `TYPE65280 \# 4 0a000001`. Curingas funcionam, e CNAME e DNAME são seguidos entre zonas.
+
 ### Usar com o DNS que você já tem
 
-`ordns bridge` põe uma réplica verificada atrás de DNS comum, e `ordns connect unbound|bind|powerdns|knot|dnsmasq|coredns`
+`ordns bridge` põe um resolvedor verificado atrás de DNS comum, e `ordns connect unbound|bind|powerdns|knot|dnsmasq|coredns`
 imprime a configuração para o seu resolvedor atual. `ordns zone sync` publica a partir do servidor autoritativo atual,
 por transferência de zona. Há também um plugin de CoreDNS. Veja [`docs/adocao.md`](docs/adocao.md).
+
+## Modo opaco
+
+É o modo da especificação original, para namespaces fora da hierarquia. Ali todas as réplicas guardam tudo e ninguém
+descobre nomes, valores ou de quem é cada objeto. Em troca, cada mudança passa pelo consenso e leva uma prova de
+conhecimento zero, que demora a ser gerada. Um escopo opaco tem precedência sobre um TLD de mesmo nome.
+
+```sh
+ordns opaque init empresa.json empresa.opaque
+ordns registrar issue empresa.json.request --out grant.json     # a autoridade de registro (AR) emite a credencial
+ordns opaque install empresa.json grant.json
+ordns opaque set empresa.json api.empresa.opaque "A 300 192.0.2.10"
+ordns resolve api.empresa.opaque A --oblivious --private        # via relay OHTTP, com leitura homomórfica
+ordns registrar revoke empresa.opaque
+```
 
 ### Uma rede entre operadores independentes
 
@@ -55,6 +122,8 @@ Ninguém chega a ver segredos alheios: só os arquivos `.public` circulam.
 3. `ordns keygen` cria chaves de governança; `ordns registrar init`, a chave de uma AR.
 4. `ordns found` monta o gênese e o `directory.json`. A confiança na rede começa por esse arquivo.
 5. Cada um roda `ordns node meu-no.json`.
+6. `ordns root delegate` autoriza os TLDs. Se a governança exige mais assinaturas, a mudança fica em
+   `root-change.json`, e `ordns root sign` acrescenta as que faltam.
 
 Mudanças posteriores são propostas assinadas pelo limiar de governança: `ordns governance set-evaluators`,
 `set-validators`, `set-governance`, `admit-issuer`, `remove-issuer` e `migrate-scope` gravam `proposal.json` se
@@ -77,7 +146,7 @@ secretos (nós, zonas, AR, governança) são gravados cifrados com Argon2id e AE
 
 #### Criptografia homomórfica
 
-A réplica avalia a seleção sobre o estado inteiro com a chave pública do cliente (BFV, parâmetros do SealPIR, 128 bits de
+Serve às zonas da hierarquia e ao modo opaco. A réplica avalia a seleção sobre a zona ou o estado inteiro com a chave pública do cliente (BFV, parâmetros do SealPIR, 128 bits de
 segurança). Ela não aprende o objeto lido, nem se algo foi encontrado, e basta **uma** réplica, sem supor que duas não
 conspirem. O resultado é um trecho da árvore autenticada, que o cliente confere contra a raiz finalizada: uma réplica
 que minta é descoberta. A chave é nova a cada leitura, para que consultas não sejam ligadas entre si.
@@ -89,7 +158,7 @@ protege a **leitura**: quem avalia nomes já recebe só pontos cegos, e `--obliv
 
 ### Provas de conhecimento zero reais
 
-Sem `--insecure-lab-proofs`, a rede exige provas da zkVM RISC Zero. Todos os nós sabem **verificá-las**; para
+Só o modo opaco as usa. Sem `--insecure-lab-proofs`, a rede exige provas da zkVM RISC Zero. Todos os nós sabem **verificá-las**; para
 **gerá-las** (publicar e revogar) compile com:
 
 ```sh
@@ -112,12 +181,12 @@ conhecida. Ele não vaza credenciais, mas qualquer um pode forjá-lo. Um nó só
 
 | Caminho | Conteúdo |
 |---|---|
-| `crates/ordns-core` | Núcleo determinístico: nomes, CBOR estrito, tVOPRF, DKG, registros, árvore de Merkle esparsa, manifesto e a relação `R(u, w)` |
+| `crates/ordns-core` | Núcleo determinístico: nomes, CBOR estrito, tVOPRF, DKG, registros, árvores autenticadas, tipos de registro, hierarquia, manifesto e a relação `R(u, w)` |
 | `guest` | Programa provado em zero-knowledge: chama `ordns_core::relation::run`, o mesmo código usado nativamente |
 | `crates/ordns-zkp` | Provadores e verificadores; ELF do guest e seu image ID |
 | `crates/ordns-eval` | Medições sob rede de longa distância emulada; resultados em [`docs/avaliacao.md`](docs/avaliacao.md) |
 | `vectors` | Vetores de teste para outras implementações, conferidos por um teste |
-| `crates/ordns-node` | Estado, consenso, armazenamento, QUIC, papéis da rede, cliente, stub DNS, ponte e o binário `ordns` |
+| `crates/ordns-node` | Estado, consenso, armazenamento, QUIC, papéis da rede, zonas, resolvedor, cliente, stub DNS, ponte e o binário `ordns` |
 | `plugins/coredns` | Plugin do CoreDNS |
 
 ## Da especificação ao código
@@ -132,6 +201,7 @@ conhecida. Ele não vaza credenciais, mas qualquer um pode forjá-lo. Um nó só
 | 8 Mapas autenticados, checkpoints, BFT, snapshots | `smt.rs`, `log.rs`, `state.rs`, `consensus.rs`, `node.rs` |
 | 9 Resolução, OHTTP, lotes, cobertura, PIR, stub | `client.rs`, `batch.rs`, `roles.rs`, `pir.rs`, `stub.rs`, `bridge.rs` |
 | 10 Revogação, recuperação, rotação, DKG em rede | `relation.rs`, `zone.rs`, `dkg.rs`, `ceremony.rs`, `setup.rs`, `manifest.rs` |
+| Além dela: hierarquia, tipos de registro | `hierarchy.rs`, `trie.rs`, `rdata.rs`; `domain.rs` (dono), `zones.rs` (servidor), `resolver.rs` |
 | 12.2 e 15 Avaliação experimental | `ordns-eval`, `docs/avaliacao.md` |
 | Tabela 7 Ensaios adversariais | `ordns-core/tests`, `ordns-node/tests` |
 
@@ -164,7 +234,12 @@ conhecida. Ele não vaza credenciais, mas qualquer um pode forjá-lo. Um nó só
 - **A lista de revogações é baixada inteira** quando muda, e não por diferenças.
 - **Cobertura e atraso dependem de uso:** com poucos publicadores, um lote esconde pouco. O tempo até o recibo e o
   volume total ainda são visíveis para quem observa o cliente.
-- **Fora da v0.1 por decisão da própria especificação:** delegação, curingas, SRV, NAPTR e DNAME.
+- **Abaixo da raiz não há consenso.** O dono de uma zona pode assinar duas versões diferentes e mostrar uma a cada
+  público. O cliente detecta a volta a uma versão antiga e a assinatura vencida, mas não essa divergência.
+- **Os servidores de uma zona sabem de que zona são os objetos** que guardam, quantos são e quando mudam. No modo opaco,
+  não. O resolvedor público sabe quais nomes lhe perguntam.
+- **O primeiro uso depende de alguém no ar:** sem raiz, sem TLD e sem resolvedor público, um cliente sem memória não
+  tem por onde começar.
 - **Leituras privadas são lineares:** cada consulta percorre a base inteira, com uma réplica ou com duas.
 - **A biblioteca homomórfica (`fhe`) não foi auditada.** Uma réplica maliciosa pode estragar respostas escolhidas e
   observar se o cliente tenta de novo; a conferência detecta a mentira, mas a nova tentativa é visível.

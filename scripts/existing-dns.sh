@@ -23,10 +23,13 @@ until_is() { # what, expected, command...
 ANCHOR='. IN DS 20326 8 2 E06D44B80B8F1D39A95C0B0D7C65D08458E880409BBC683457104237C7F8EC8D'
 
 "$ordns" devnet init --dir net --base-port 9600 --insecure-lab-proofs > /dev/null
-start net.log "$ordns" devnet run --dir net
-"$ordns" zone init zone.json empresa.example > /dev/null
-"$ordns" registrar issue zone.json.request --out grant.json --registrar net/registrar.json > /dev/null
-"$ordns" zone install zone.json grant.json > /dev/null
+start net.log "$ordns" devnet run --dir net; net=$last
+# The holder of `empresa.example` has a server of their own, and asks the
+# holder of `example` to delegate to it.
+"$ordns" node-init zones own.json --listen 127.0.0.1:9690 --directory net/directory.json > /dev/null
+"$ordns" zone init zone.json empresa.example --server own.json.public > /dev/null
+"$ordns" server admit own.json zone.json.request > /dev/null
+start own.log "$ordns" node own.json
 
 # The authoritative server of today, with a zone to migrate and another one.
 SECRET=$(head -c 32 /dev/urandom | base64)
@@ -44,10 +47,11 @@ C
 start primary.log named -g -c "$PWD/primary.conf"; primary=$last
 until_is "primary" "192.0.2.10 " short 5399 www.empresa.example
 until "$ordns" status > /dev/null 2>&1; do sleep 0.3; done
+"$ordns" zone delegate net/example.json zone.json.request > /dev/null
 
 if "$ordns" zone sync zone.json --from 127.0.0.1:5399 2> err; then echo "FAILED: transfer without the key"; exit 1; fi
 start sync.log "$ordns" zone sync zone.json --from 127.0.0.1:5399 --tsig xfer.key \
-  --every 3600 --notify 127.0.0.1:5398 --parallel 8
+  --every 3600 --notify 127.0.0.1:5398
 start bridge.log "$ordns" bridge --listen 127.0.0.1:5300 --db bridge.redb --max-ttl 2 --state bridge.state; bridge=$last
 until_is "bridge" "192.0.2.10 " short 5300 www.empresa.example
 
@@ -148,6 +152,19 @@ for r in "${ran[@]}"; do
   until_is "$r: deleted name" NXDOMAIN code "$p" velho.empresa.example
 done
 echo "update and deletion through NOTIFY: ok"
+
+# The root and the servers of `example` fall silent. What they delegated
+# stands, for names seen and unseen, and after a restart of the bridge.
+kill "$net"; wait "$net" 2>/dev/null || true
+kill "$bridge"; wait "$bridge" 2>/dev/null || true
+start bridge2.log "$ordns" bridge --listen 127.0.0.1:5300 --db bridge.redb --max-ttl 2 --state bridge.state; bridge=$last
+zone 3 192.0.2.12 'tarde A 192.0.2.44' > empresa.zone; kill -HUP "$primary"
+for r in "${ran[@]}"; do
+  p=${r#*:}
+  until_is "$r: change without root and TLD" "192.0.2.12 " short "$p" www.empresa.example
+  until_is "$r: new name without root and TLD" "192.0.2.44 " short "$p" tarde.empresa.example
+done
+echo "without the servers of the root and of the top-level domain: ok"
 
 # The conventional server still has the zone, but nobody may fall back to it.
 # An error and silence are both fine; what counts is the very first answer.

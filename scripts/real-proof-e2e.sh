@@ -13,17 +13,17 @@ export ORDNS_DIRECTORY=$PWD/net/directory.json
 trap 'kill $!' EXIT
 sleep 12
 "$ordns" status
-"$ordns" zone init zone.json empresa.example
+"$ordns" opaque init zone.json empresa.opaque
 "$ordns" registrar issue zone.json.request --out grant.json --registrar net/registrar.json
-"$ordns" zone install zone.json grant.json
+"$ordns" opaque install zone.json grant.json
 step "publishing with a real proof"
-"$ordns" zone set zone.json api.empresa.example "A 300 192.0.2.10"
+"$ordns" opaque set zone.json api.empresa.opaque "A 300 192.0.2.10"
 step "resolving"
-"$ordns" resolve api.empresa.example A | tee answer
+"$ordns" resolve api.empresa.opaque A | tee answer
 grep -q 192.0.2.10 answer
-"$ordns" resolve nada.empresa.example A | grep NXDOMAIN
+"$ordns" resolve nada.empresa.opaque A | grep NXDOMAIN
 step "revoking with a real proof"
-"$ordns" registrar revoke empresa.example --registrar net/registrar.json
-if "$ordns" resolve api.empresa.example A 2> err; then echo "still resolves"; exit 1; fi
+"$ordns" registrar revoke empresa.opaque --registrar net/registrar.json
+if "$ordns" resolve api.empresa.opaque A 2> err; then echo "still resolves"; exit 1; fi
 grep REVOKED err
 step "PASSED"

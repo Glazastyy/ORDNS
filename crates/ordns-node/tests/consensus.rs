@@ -30,6 +30,8 @@ fn block(tag: u64) -> Block {
         record_root: sha256(&tag.to_be_bytes()),
         spent_root: z,
         revocation_root: z,
+        root_zone: z,
+        root_serial: 0,
         issuer_root: z,
         log_root: z,
         delta_hash: z,
@@ -74,6 +76,7 @@ fn manifest() -> Manifest {
         governance_threshold: 1,
         migrated_scopes: vec![],
         params: Params::default(),
+        top_level: vec![],
     }
 }
 

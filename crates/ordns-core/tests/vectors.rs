@@ -24,7 +24,14 @@ fn hx(b: impl AsRef<[u8]>) -> String {
 }
 
 fn vectors() -> Value {
-    let names = ["example", "API.Empresa.Example.", "bücher.example", "xn--bcher-kva.example"];
+    let names = [
+        "example",
+        "_dmarc.example",
+        "*.example",
+        "API.Empresa.Example.",
+        "bücher.example",
+        "xn--bcher-kva.example",
+    ];
     let names: Vec<_> = names
         .iter()
         .map(|n| {
@@ -32,7 +39,7 @@ fn vectors() -> Value {
             json!({"input": n, "canonical": c.to_string(), "wire": hx(c.wire())})
         })
         .collect();
-    let rejected = ["", "a..example", "-a.example", "a b.example", "_dmarc.example"];
+    let rejected = ["", "a..example", "-a.example", "a b.example", "a..b"];
     for r in rejected {
         assert!(Name::parse(r).is_err(), "{r}");
     }
@@ -106,8 +113,8 @@ fn vectors() -> Value {
         credential: grant.clone(),
         grant_signature,
         rrsets: vec![
-            RRset { rtype: RrType::A, ttl: 300, values: vec![RData::A([192, 0, 2, 10])] },
-            RRset { rtype: RrType::Txt, ttl: 60, values: vec![RData::Txt(b"ordns".to_vec())] },
+            RRset { rtype: RrType::A, ttl: 300, values: vec![RData::a([192, 0, 2, 10])] },
+            RRset { rtype: RrType::TXT, ttl: 60, values: vec![RData::txt(b"ordns")] },
         ],
         tombstone: false,
         delegation_chain: vec![],

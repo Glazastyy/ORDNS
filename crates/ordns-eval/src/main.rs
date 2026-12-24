@@ -3,12 +3,13 @@
 //! wide-area conditions, losses and outages, propagation, dictionaries and
 //! what observers can link.
 //!
-//! `cargo run --release -p ordns-eval -- [latency|faults|propagation|privacy|private-reads|all] [--samples N]`
+//! `cargo run --release -p ordns-eval -- [hierarchy|latency|faults|propagation|privacy|private-reads|all] [--samples N]`
 //!
 //! Prints Markdown. Publications use laboratory proofs, whose cost is nil:
 //! proving time is measured by `prove_bench` and `scripts/real-proof-e2e.sh`.
 
 mod dns;
+mod hierarchy;
 mod private_reads;
 mod stats;
 mod wan;
@@ -150,7 +151,7 @@ fn client(dir: &Directory, o: Options) -> Result<Client> {
 fn change(name: &str, quota_index: u64, t: u64, last: u8) -> Change {
     Change {
         name: Name::parse(name).expect("valid name"),
-        rrsets: vec![RRset { rtype: RrType::A, ttl: 300, values: vec![RData::A([192, 0, 2, last])] }],
+        rrsets: vec![RRset { rtype: RrType::A, ttl: 300, values: vec![RData::a([192, 0, 2, last])] }],
         expires_at: t + DAY,
         quota_epoch: t / DAY,
         quota_index,
@@ -720,6 +721,10 @@ async fn main() -> Result<()> {
     };
     let what = args.first().filter(|a| !a.starts_with("--")).map_or("all", |s| s.as_str());
     let t = now();
+    if matches!(what, "hierarchy" | "all") {
+        hierarchy::wide_area(31_100).await?;
+        hierarchy::large_zones()?;
+    }
     if matches!(what, "latency" | "all") {
         latency(n).await?;
     }

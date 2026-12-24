@@ -66,6 +66,12 @@ pub fn create_node(
             Role::Validator { signing_key: hex::encode(k.to_bytes()), db: file.with_extension("db") }
         }
         "replica" => Role::Replica { db: file.with_extension("db") },
+        // For the holders of zones, and for anyone who wants to resolve.
+        "zones" => Role::Zones(ZonesRole { db: file.with_extension("db"), ..ZonesRole::default() }),
+        "resolver" => {
+            let db = file.with_extension("db");
+            Role::Zones(ZonesRole { db, resolve: true, ..ZonesRole::default() })
+        }
         "relay" => Role::Relay { gateway: gateway.context("a relay needs its gateway")? },
         "gateway" => {
             let seed = random32();
@@ -155,6 +161,7 @@ pub fn found(f: Founding) -> Result<Directory> {
         governance_threshold: f.governance_threshold,
         migrated_scopes: f.migrated_scopes,
         params: f.params,
+        top_level: vec![],
     };
     manifest.validate()?;
     let peers = |role| of(role).map(|n| n.peer.clone()).collect::<Vec<_>>();
@@ -168,6 +175,7 @@ pub fn found(f: Founding) -> Result<Directory> {
         evaluators: peers("evaluator"),
         validators: peers("validator"),
         replicas: peers("replica"),
+        resolvers: peers("resolver"),
         relays: peers("relay"),
         gateways: of("gateway").map(gateway).collect::<Result<_>>()?,
         token_keys: of("evaluator").filter_map(|n| n.key.clone()).collect(),

@@ -68,6 +68,9 @@ pub struct Options {
     pub cache: Option<Cache>,
     /// Names whose index and key are remembered; zero means the default.
     pub names: usize,
+    /// Leave resolution to the public resolvers of the directory, verifying
+    /// what they prove, instead of asking the servers of each zone.
+    pub via: bool,
     /// Always ask the network, even for answers verified moments ago.
     pub fresh: bool,
     /// Wait a random time up to this before submitting, so that the moment
@@ -105,7 +108,7 @@ pub struct CacheContents {
 const CACHE_AAD: &[u8] = b"ORDNS/client-cache/v1";
 
 impl Cache {
-    fn key(&self) -> anyhow::Result<[u8; 32]> {
+    pub(crate) fn key(&self) -> anyhow::Result<[u8; 32]> {
         if !self.key.exists() {
             write_file(&self.key, hex::encode(random32()).as_bytes(), true)?;
         }
@@ -235,13 +238,13 @@ const SAVE: Duration = Duration::from_secs(10);
 const NAMES: usize = 100_000;
 
 pub struct Client {
-    dir: Directory,
-    network_id: String,
-    opts: Options,
-    route: Option<(Peer, GatewayInfo)>,
+    pub(crate) dir: Directory,
+    pub(crate) network_id: String,
+    pub(crate) opts: Options,
+    pub(crate) route: Option<(Peer, GatewayInfo)>,
     session: Mutex<Session>,
     /// A replica in this process, read instead of asking others.
-    local: Option<Arc<Node>>,
+    pub(crate) local: Option<Arc<Node>>,
     /// Held while asking for checkpoints or tokens: those who
     /// come meanwhile share the outcome.
     refreshing: tokio::sync::Mutex<()>,
@@ -349,7 +352,13 @@ impl Client {
         self.session.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    async fn call(&self, via: &Caller, peer: &Peer, req: Request, timeout: Duration) -> Result<Response> {
+    pub(crate) async fn call(
+        &self,
+        via: &Caller,
+        peer: &Peer,
+        req: Request,
+        timeout: Duration,
+    ) -> Result<Response> {
         let Some((relay, gateway)) = &self.route else {
             return via.call(peer, &req, timeout).await;
         };
@@ -467,7 +476,7 @@ impl Client {
 
     /// Asks several independent readers and adopts the newest checkpoint.
     /// Those who ask while a round is already waiting to begin share it.
-    async fn refresh(&self) -> Result<Checkpoint> {
+    pub(crate) async fn refresh(&self) -> Result<Checkpoint> {
         if let Some(node) = &self.local {
             return node.fresh().map(|s| s.tip);
         }
@@ -788,7 +797,7 @@ impl Client {
         let mut last_err = Error::Unavailable("no readers configured".into());
         // Replicas trail the validators by up to a second; let them catch up.
         let start = Instant::now();
-        let mut tried = 0;
+        let mut tried = vec![];
         for attempt in 0..6 {
             if attempt > 0 {
                 if start.elapsed() > READ {
@@ -816,11 +825,12 @@ impl Client {
                     };
                     (a, Some(b))
                 } else {
-                    readers.sort_by_key(|p| !self.dir.replicas.contains(p));
-                    let i = tried % readers.len().max(1);
-                    (readers.get(i).ok_or(last_err.clone())?, None)
+                    // Never the same one twice while there are others.
+                    readers.sort_by_key(|p| (tried.contains(p), !self.dir.replicas.contains(p)));
+                    let a = readers.first().ok_or(last_err.clone())?;
+                    tried.push(a.clone());
+                    (a, None)
                 };
-                tried += 1;
                 match self.read_private(min_height, a, b, index).await {
                     Err(e @ Error::Equivocation(_)) => return Err(e),
                     Err(e) => last_err = e,
@@ -909,7 +919,7 @@ impl Client {
             let Response::HePirAnswer { columns } = self.call(&self.reading, a, req, long).await? else {
                 return unexpected();
             };
-            q.recover(&columns, &layout)?
+            q.recover(&columns, layout.row)?
         };
         Ok((layout.open(index, &row)?, checkpoint))
     }
@@ -1088,10 +1098,10 @@ impl Client {
                 chain.push((name, clamp(x)));
                 return done(Answer::Found { rrsets: chain });
             }
-            let Some(x) = r.rrsets.iter().find(|x| x.rtype == RrType::Cname) else {
+            let Some(x) = r.rrsets.iter().find(|x| x.rtype == RrType::CNAME) else {
                 return done(Answer::NoData { aliases: chain });
             };
-            let RData::Cname(target) = x.values[0].clone() else { unreachable!("validated record") };
+            let target = x.values[0].target().expect("validated record");
             chain.push((name, clamp(x)));
             if chain.iter().any(|(n, _)| *n == target) {
                 return Err(Error::CorruptRecord("CNAME loop".into()));
@@ -1218,6 +1228,12 @@ impl Client {
     }
 
     /// Submits a signed configuration change.
+    /// Submits a signed change to the root zone.
+    pub async fn change_root(&self, change: ordns_core::hierarchy::SignedRootChange) -> Result<Receipt> {
+        self.refresh().await?;
+        Ok(self.submit(Request::RootChange { change }).await?.0)
+    }
+
     pub async fn govern(&self, manifest: SignedManifest) -> Result<Receipt> {
         manifest.verify_successor(&self.manifest())?;
         Ok(self.submit(Request::Governance { manifest }).await?.0)

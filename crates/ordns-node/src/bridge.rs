@@ -7,6 +7,7 @@
 use crate::client::{Client, Options};
 use crate::config::Directory;
 use crate::node::Node;
+use crate::resolver::Resolver;
 use crate::stub::{Front, FrontOptions};
 use anyhow::{Context, Result};
 use ordns_core::name::Name;
@@ -28,7 +29,8 @@ impl Bridge {
     pub fn open(dir: Directory, db: &Path, opts: Options, front: FrontOptions) -> Result<Self> {
         let node = Node::open(db, &dir, None, opts.insecure_lab_proofs, 0)?;
         let sync = tokio::spawn(node.clone().sync_loop(dir.readers()));
-        let front = Arc::new(Front::with_replica(Client::new(dir, opts)?, node.clone(), front));
+        let client = Arc::new(Client::new(dir, opts)?.with_replica(node.clone()));
+        let front = Arc::new(Front::new(Resolver::new(client, None)?, front));
         Ok(Bridge { node, front, sync })
     }
 
@@ -43,7 +45,8 @@ impl Bridge {
     }
 
     /// Serves until dropped. Until the replica is fresh, and whenever it no
-    /// longer is, the answer is SERVFAIL.
+    /// longer is, the answer is SERVFAIL in the scopes that it replicates.
+    /// The hierarchy goes on with the delegations known.
     pub async fn serve(&self, listen: SocketAddr) -> Result<()> {
         let wait = async {
             self.ready().await?;

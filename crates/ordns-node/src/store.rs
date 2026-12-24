@@ -5,6 +5,7 @@ use crate::state::{restore, State};
 use anyhow::{anyhow, bail, Context, Result};
 use ordns_core::cbor::Cbor;
 use ordns_core::hash::Hash;
+use ordns_core::hierarchy::TopLevel;
 use ordns_core::log::Log;
 use ordns_core::manifest::*;
 use ordns_core::types::Envelope;
@@ -18,6 +19,7 @@ const LOG: TableDefinition<u64, &[u8]> = TableDefinition::new("log");
 const CHECKPOINTS: TableDefinition<u64, &[u8]> = TableDefinition::new("checkpoints");
 const DELTAS: TableDefinition<u64, &[u8]> = TableDefinition::new("deltas");
 const MANIFESTS: TableDefinition<u64, &[u8]> = TableDefinition::new("manifests");
+const TOP_LEVEL: TableDefinition<&[u8], &[u8]> = TableDefinition::new("top-level");
 const META: TableDefinition<&str, &[u8]> = TableDefinition::new("meta");
 
 pub struct Store {
@@ -39,6 +41,7 @@ impl Store {
         t.open_table(CHECKPOINTS)?;
         t.open_table(DELTAS)?;
         t.open_table(MANIFESTS)?;
+        t.open_table(TOP_LEVEL)?;
         t.open_table(META)?;
         t.commit()?;
         Ok(Store { db })
@@ -79,6 +82,10 @@ impl Store {
         for e in t.open_table(OBJECTS)?.iter()? {
             records.push(Envelope::from_cbor(e?.1.value())?);
         }
+        let mut top = vec![];
+        for e in t.open_table(TOP_LEVEL)?.iter()? {
+            top.push(TopLevel::from_cbor(e?.1.value())?);
+        }
         let map = |d| -> Result<Vec<(Hash, u64)>> {
             t.open_table(d)?
                 .iter()?
@@ -89,7 +96,7 @@ impl Store {
                 .collect()
         };
         let current = manifests.last().unwrap().manifest.clone();
-        let s = restore(tip, current, records, map(SPENT)?, map(REVOKED)?, log.digests(), anchors)
+        let s = restore(tip, current, &top, records, map(SPENT)?, map(REVOKED)?, log.digests(), anchors)
             .context("stored state does not match its checkpoint")?;
         Ok(Some((s, log, manifests)))
     }
@@ -117,6 +124,15 @@ impl Store {
                     }
                     Tx::Revoke { event, .. } => {
                         revoked.insert(&event.revocation_id[..], event.effective_time)?;
+                    }
+                    Tx::Root(c) => {
+                        let mut top = t.open_table(TOP_LEVEL)?;
+                        for c in &c.change.changes {
+                            match c.delegation {
+                                Some(_) => top.insert(c.name.wire(), &c.to_cbor()[..])?,
+                                None => top.remove(c.name.wire())?,
+                            };
+                        }
                     }
                     Tx::Governance(m) => {
                         t.open_table(MANIFESTS)?.insert(m.manifest.sequence, &m.to_cbor()[..])?;
@@ -147,6 +163,11 @@ impl Store {
                 for (k, _, v) in map.iter() {
                     table.insert(&k[..], *v)?;
                 }
+            }
+            let mut top = t.open_table(TOP_LEVEL)?;
+            top.retain(|_, _| false)?;
+            for c in state.top_level() {
+                top.insert(c.name.wire(), &c.to_cbor()[..])?;
             }
             let mut l = t.open_table(LOG)?;
             l.retain(|_, _| false)?;

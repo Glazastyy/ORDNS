@@ -65,7 +65,7 @@ fn main() {
     let pos = Position { serial: 1, previous_hash: ZERO, anchor, revocation_path };
     let change = Change {
         name,
-        rrsets: vec![RRset { rtype: RrType::A, ttl: 300, values: vec![RData::A([192, 0, 2, 10])] }],
+        rrsets: vec![RRset { rtype: RrType::A, ttl: 300, values: vec![RData::a([192, 0, 2, 10])] }],
         expires_at: NOW + 7 * DAY,
         quota_epoch: NOW / DAY,
         quota_index: 0,

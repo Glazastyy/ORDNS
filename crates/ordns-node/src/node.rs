@@ -181,7 +181,7 @@ impl Node {
 
     /// Call after replacing the state `old`.
     fn beat(&self, old: &State, new: &State) {
-        let key = |s: &State| (s.records.root(), s.revoked.root(), s.manifest.sequence);
+        let key = |s: &State| (s.records.root(), s.revoked.root(), s.root_zone.root(), s.manifest.sequence);
         if key(old) != key(new) {
             self.version.fetch_add(1, Ordering::AcqRel);
         }
@@ -246,7 +246,7 @@ impl Node {
 
     // ---- Requests -------------------------------------------------------
 
-    fn read(&self, req: Request) -> Result<Response> {
+    pub(crate) fn read(&self, req: Request) -> Result<Response> {
         let s = self.state();
         Ok(match req {
             Request::Get { index, min_height } => {
@@ -302,6 +302,16 @@ impl Node {
                 }
                 Response::Deltas { deltas }
             }
+            Request::RootZone {} => {
+                let i = self.inner.read().unwrap();
+                let at = i.manifests.iter().position(|m| m.manifest.digest() == s.tip.body.configuration_id);
+                let at = at.ok_or(Error::Unavailable("manifest".into()))?;
+                Response::RootZone {
+                    entries: s.top_level(),
+                    checkpoint: s.tip.clone(),
+                    chain: i.manifests[1..at + 1].to_vec(),
+                }
+            }
             Request::Revocations {} => Response::Revocations {
                 list: s.revoked.iter().map(|(k, _, t)| (*k, *t)).collect(),
                 checkpoint: s.tip,
@@ -323,6 +333,7 @@ impl Node {
                 Response::SnapshotIndex {
                     index: SnapshotIndex {
                         partitions: shards.iter().map(partition_digest).collect(),
+                        top_level: s.top_level(),
                         spent: s.spent.iter().map(|(k, _, v)| (*k, *v)).collect(),
                         revoked: s.revoked.iter().map(|(k, _, v)| (*k, *v)).collect(),
                         log,
@@ -390,7 +401,7 @@ impl Node {
                     let path = match &tx {
                         Tx::Put { envelope: e, .. } => Some(s.records.prove(&e.index)),
                         Tx::Revoke { event, .. } => Some(s.revoked.prove(&event.revocation_id)),
-                        Tx::Governance(_) => None,
+                        Tx::Governance(_) | Tx::Root(_) => None,
                     };
                     return Ok(Response::Finalized { receipt: Receipt { checkpoint: s.tip, path } });
                 }
@@ -701,7 +712,16 @@ impl Node {
         let manifest = chain.last().expect("non-empty").manifest.clone();
         self.verifier.supports(&manifest)?;
         let state = block_in_place(|| {
-            restore(cp, manifest, objects, index.spent, index.revoked, &index.log, index.anchors)
+            restore(
+                cp,
+                manifest,
+                &index.top_level,
+                objects,
+                index.spent,
+                index.revoked,
+                &index.log,
+                index.anchors,
+            )
         })?;
         let mut log = Log::default();
         index.log.iter().for_each(|d| log.append(*d));
@@ -886,6 +906,7 @@ impl Service for NodeService {
             Request::Put { envelope, proof } => n.submit(Tx::Put { envelope, proof }).await,
             Request::Revoke { event, proof } => n.submit(Tx::Revoke { event, proof }).await,
             Request::Governance { manifest } => n.submit(Tx::Governance(manifest)).await,
+            Request::RootChange { change } => n.submit(Tx::Root(change)).await,
             Request::Gossip { tx } if n.validator.is_some() => {
                 block_in_place(|| n.enqueue(&tx))?;
                 Ok(Response::Done {})

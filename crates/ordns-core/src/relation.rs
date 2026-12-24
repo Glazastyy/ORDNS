@@ -143,6 +143,8 @@ fn check_publish(u: &PublishStatement, w: &PublishWitness) -> Result<()> {
     // 1. Scope and administrative competence. `Name` values are canonical by
     //    construction: decoding the witness validated them.
     ensure(w.name.is_within(&g.zone_apex), "name outside the certified zone")?;
+    // The committed guest accepts no others: fail before proving.
+    ensure(w.name.is_host(), "the opaque namespace holds host names only")?;
     check_issuer(&w.issuer, &w.issuer_path, &u.issuer_root)?;
     ensure(w.issuer.valid_at(u.anchor_time), "issuer not valid at anchor")?;
     ensure(g.zone_apex.is_within(&w.issuer.scope), "issuer not competent for apex")?;

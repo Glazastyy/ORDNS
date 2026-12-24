@@ -19,7 +19,9 @@ use fhe::bfv::{self, BfvParameters, Encoding, Plaintext, SecretKey};
 use fhe_traits::*;
 use ordns_core::cbor::{Bytes, Cbor};
 use ordns_core::hash::{sha256, Hash};
+use ordns_core::hierarchy::Object;
 use ordns_core::smt::{bucket, root_of_cut, Smt, RECORDS};
+use ordns_core::trie::{Path, Trie};
 use ordns_core::types::Envelope;
 use ordns_core::{Error, Result};
 use rand_core::{OsRng, RngCore};
@@ -77,18 +79,59 @@ pub struct Buckets {
     rows: Vec<Vec<u8>>,
 }
 
+fn framed(b: Vec<u8>) -> Vec<u8> {
+    [&(b.len() as u32).to_be_bytes()[..], &b].concat()
+}
+
+/// The octets that [`framed`] put into a row.
+fn unframed(row: &[u8]) -> Result<&[u8]> {
+    let n = row.get(..4).ok_or_else(corrupt)?;
+    let n = u32::from_be_bytes(n.try_into().unwrap()) as usize;
+    row[4..].get(..n).ok_or_else(corrupt)
+}
+
+/// Looks `index` up in its bucket of a zone, `depth` bits deep, which comes
+/// with the proof of being complete.
+pub fn open_zone(root: &Hash, index: &Hash, depth: usize, row: &[u8]) -> Result<Option<Object>> {
+    let (path, content) = <(Path, Vec<Object>)>::from_cbor(unframed(row)?).map_err(|_| corrupt())?;
+    let entries: Vec<_> = content.iter().map(|o| (o.index, o.digest())).collect();
+    path.verify_range(root, index, depth, &entries)?;
+    Ok(content.into_iter().find(|o| o.index == *index))
+}
+
+/// The layout of a zone, as claimed by a server; the content proves itself.
+pub fn check_layout(depth: u64, row: u64) -> Result<(usize, usize)> {
+    let fits = (MIN_DEPTH as u64..=MAX_DEPTH as u64).contains(&depth)
+        && (4..=crate::msg::MAX_RESPONSE as u64 / 4).contains(&row);
+    match fits {
+        true => Ok((depth as usize, row as usize)),
+        false => Err(Error::Malformed("private read: layout".into())),
+    }
+}
+
 impl Buckets {
+    pub fn of_zone(z: &Trie<Arc<Object>>) -> Self {
+        let k = depth(z.len()).clamp(MIN_DEPTH, MAX_DEPTH);
+        let row = |j: usize| {
+            let mut key = [0; 32];
+            key[..2].copy_from_slice(&((j << (16 - k)) as u16).to_be_bytes());
+            let (path, content) = z.range(&key, k);
+            let content: Vec<Object> = content.iter().map(|(_, o)| (**o).clone()).collect();
+            framed((path, content).to_cbor())
+        };
+        let rows: Vec<Vec<u8>> = (0..1 << k).map(row).collect();
+        let row = rows.iter().map(Vec::len).max().unwrap_or(0).next_multiple_of(1024);
+        Buckets { root: z.root(), cut: vec![], row, rows }
+    }
+    pub fn depth(&self) -> usize {
+        self.rows.len().ilog2() as usize
+    }
+
     pub fn new(records: &Smt<Arc<Envelope>>) -> Self {
         let k = depth(records.len()).clamp(MIN_DEPTH, MAX_DEPTH);
         let mut content = vec![vec![]; 1 << k];
         records.iter().for_each(|(i, _, e)| content[bucket(i, k)].push((**e).clone()));
-        let rows: Vec<Vec<u8>> = content
-            .iter()
-            .map(|c: &Vec<Envelope>| {
-                let b = c.to_cbor();
-                [&(b.len() as u32).to_be_bytes()[..], &b].concat()
-            })
-            .collect();
+        let rows: Vec<Vec<u8>> = content.iter().map(|c: &Vec<Envelope>| framed(c.to_cbor())).collect();
         let row = rows.iter().map(Vec::len).max().unwrap_or(0).next_multiple_of(1024);
         Buckets { root: records.root(), cut: records.cut(k), row, rows }
     }
@@ -121,17 +164,11 @@ impl Layout {
     pub fn bucket(&self, index: &Hash) -> usize {
         bucket(index, self.depth())
     }
-    pub fn columns(&self) -> usize {
-        self.row.div_ceil(COLUMN)
-    }
 
     /// Authenticates the bucket of `index` and looks it up: `None` is proven
     /// absence.
     pub fn open(&self, index: &Hash, row: &[u8]) -> Result<Option<Envelope>> {
-        let n = row.get(..4).ok_or_else(corrupt)?;
-        let n = u32::from_be_bytes(n.try_into().unwrap()) as usize;
-        let b = row[4..].get(..n).ok_or_else(corrupt)?;
-        let content = Vec::<Envelope>::from_cbor(b).map_err(|_| corrupt())?;
+        let content = Vec::<Envelope>::from_cbor(unframed(row)?).map_err(|_| corrupt())?;
         let j = self.bucket(index);
         let mut map = Smt::new(&RECORDS);
         for e in &content {
@@ -221,13 +258,13 @@ impl Encoded {
         Ok(Encoded { columns, known })
     }
 
-    /// Homomorphic inner products of the encrypted selection with every
-    /// column. The work done is the same for every query.
     /// Octets of memory taken by the plaintexts.
     pub fn memory(&self) -> usize {
         self.columns.iter().map(Vec::len).sum::<usize>() * ENCODED
     }
 
+    /// Homomorphic inner products of the encrypted selection with every
+    /// column. The work done is the same for every query.
     pub fn answer(&self, key: &Bytes, queries: &[Bytes]) -> Result<Vec<Bytes>> {
         let n = self.columns.first().map_or(0, Vec::len);
         if queries.len() != QUERIES || n < QUERIES {
@@ -301,8 +338,8 @@ impl HeQuery {
     }
 
     /// Decrypts the row.
-    pub fn recover(&self, answer: &[Bytes], layout: &Layout) -> Result<Vec<u8>> {
-        if answer.len() != layout.columns() {
+    pub fn recover(&self, answer: &[Bytes], length: usize) -> Result<Vec<u8>> {
+        if answer.len() != length.div_ceil(COLUMN) {
             return Err(corrupt());
         }
         let mut row = vec![];
@@ -316,7 +353,7 @@ impl HeQuery {
             }
             row.extend(fhe_util::transcode_to_bytes(&v, COEFF_BITS));
         }
-        row.truncate(layout.row);
+        row.truncate(length);
         Ok(row)
     }
 }
@@ -332,8 +369,9 @@ pub struct Server {
     encoded: Mutex<VecDeque<(Hash, Arc<Encoded>)>>,
 }
 
-/// Databases kept: readers trail the newest state by a moment.
-const KEPT: usize = 3;
+/// Databases kept: readers trail the newest state by a moment, and a server
+/// may have several zones.
+const KEPT: usize = 16;
 
 impl Server {
     pub fn new(memory: usize) -> Self {
@@ -346,12 +384,16 @@ impl Server {
     }
 
     pub fn buckets(&self, s: &State) -> Arc<Buckets> {
-        let root = s.records.root();
+        self.layout(s.records.root(), || Buckets::new(&s.records))
+    }
+
+    /// The buckets of what has this root, which `make` lays out.
+    pub fn layout(&self, root: Hash, make: impl FnOnce() -> Buckets) -> Arc<Buckets> {
         let mut kept = self.buckets.lock().unwrap();
         if let Some(b) = kept.iter().find(|b| b.root == root) {
             return b.clone();
         }
-        let b = Arc::new(Buckets::new(&s.records));
+        let b = Arc::new(make());
         kept.push_back(b.clone());
         if kept.len() > KEPT {
             kept.pop_front();
@@ -360,10 +402,14 @@ impl Server {
     }
 
     pub fn encoded(&self, s: &State) -> Result<Arc<Encoded>> {
+        self.encode(|| self.buckets(s))
+    }
+
+    pub fn encode(&self, b: impl FnOnce() -> Arc<Buckets>) -> Result<Arc<Encoded>> {
         if self.memory == 0 {
             return Err(Error::Unavailable("homomorphic reads are not offered here".into()));
         }
-        let b = self.buckets(s);
+        let b = b();
         if b.rows.len() * b.row.div_ceil(COLUMN) * ENCODED > self.memory {
             return Err(Error::Unavailable("state too large for homomorphic reads here".into()));
         }
@@ -375,7 +421,8 @@ impl Server {
         }
         let e = Arc::new(Encoded::new(&b, kept.back().map(|(_, e)| &**e))?);
         kept.push_back((b.root, e.clone()));
-        if kept.len() > KEPT {
+        let size = |k: &VecDeque<(Hash, Arc<Encoded>)>| k.iter().map(|(_, e)| e.memory()).sum::<usize>();
+        while kept.len() > KEPT || kept.len() > 1 && size(&kept) > self.memory {
             kept.pop_front();
         }
         Ok(e)
@@ -463,12 +510,12 @@ mod tests {
         let b = Buckets::new(&m);
         let l = layout(&b);
         let db = Encoded::new(&b, None).unwrap();
-        assert!(l.columns() > 1);
+        assert!(l.row.div_ceil(COLUMN) > 1);
         let read = |db: &Encoded, l: &Layout, i: u64| {
             let k = sha256(&i.to_be_bytes());
             let q = HeQuery::new(l.buckets(), l.bucket(&k)).unwrap();
             let a = db.answer(&q.key, &q.queries).unwrap();
-            (l.open(&k, &q.recover(&a, l).unwrap()).unwrap(), q, a)
+            (l.open(&k, &q.recover(&a, l.row).unwrap()).unwrap(), q, a)
         };
         let k = |i: u64| sha256(&i.to_be_bytes());
         for i in [0, 299, 300] {
@@ -481,7 +528,7 @@ mod tests {
         let l2 = layout(&b2);
         let db2 = Encoded::new(&b2, Some(&db)).unwrap();
         let new = db2.known.keys().filter(|k| !db.known.contains_key(*k)).count();
-        assert!((1..=l2.columns()).contains(&new), "{new}");
+        assert!((1..=l2.row.div_ceil(COLUMN)).contains(&new), "{new}");
         let (got, q, a) = read(&db2, &l2, 5);
         assert_eq!(got.as_ref(), Some(&*e));
 
@@ -491,10 +538,10 @@ mod tests {
         assert!(size(&q.queries).abs_diff(size(&r.queries)) < 64 && size(&a).abs_diff(size(&c)) < 64);
         assert_ne!(q.key, r.key);
         // Tampering, stale databases and hostile queries.
-        assert!(l2.open(&k(5), &q.recover(&c, &l2).unwrap_or_default()).is_err(), "answer to another key");
+        assert!(l2.open(&k(5), &q.recover(&c, l2.row).unwrap_or_default()).is_err(), "answer to another key");
         let stale = db.answer(&q.key, &q.queries).unwrap();
-        assert!(l2.open(&k(5), &q.recover(&stale, &l2).unwrap()).is_err());
-        assert!(q.recover(&a[1..], &l2).is_err());
+        assert!(l2.open(&k(5), &q.recover(&stale, l2.row).unwrap()).is_err());
+        assert!(q.recover(&a[1..], l2.row).is_err());
         assert!(db.answer(&q.key, &q.queries[1..]).is_err());
         assert!(db.answer(&q.queries[0], &q.queries).is_err());
         assert!(db.answer(&Bytes(vec![0xff; 5000]), &q.queries).is_err());

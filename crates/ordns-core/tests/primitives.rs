@@ -278,13 +278,20 @@ fn canonical_names() {
     assert_ne!(n("straße.example"), n("strasse.example"));
     assert_eq!(n("api.empresa.example").to_string(), "api.empresa.example");
     let long = "a".repeat(64);
-    for bad in ["", ".", "a..b", ".a", "a..", "-a.b", "a-.b", "_dmarc.x", "a b", "a\0b", &long] {
+    for bad in ["", "a..b", ".a", "a..", "-a.b", "a-.b", "a b", "a\\2b", "a\\256", &long] {
         assert!(Name::parse(bad).is_err(), "{bad:?}");
     }
     assert!(Name::parse(&vec!["a".repeat(63); 4].join(".")).is_err()); // 257 octets
     for bad in [&b""[..], b"\x01a", b"\x01A\x00", b"\x00\x00", b"\x02a\x00", b"\x01a\x00\x00", b"\x40"] {
         assert!(Name::from_wire(bad).is_err(), "{bad:?}");
     }
+    // Beyond host names: services, wildcards and arbitrary octets.
+    for (s, host) in [("_dmarc.x", false), ("*.x", false), ("a.x", true), ("a\\.b\\000.x", false)] {
+        assert_eq!((n(s).to_string().as_str(), n(s).is_host()), (s, host));
+    }
+    assert_eq!(n("a\\.b.x").labels().collect::<Vec<_>>(), [&b"a.b"[..], b"x"]);
+    assert_eq!(n("a.b.x").parent(), Some(n("b.x")));
+    assert_eq!(n("a.b.x").rebase(&n("b.x"), &n("y")).unwrap(), n("a.y"));
     // Scope works on whole labels.
     let apex = n("empresa.example");
     assert!(n("empresa.example").is_within(&apex));

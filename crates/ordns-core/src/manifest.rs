@@ -3,6 +3,7 @@
 use crate::cbor::Bytes;
 use crate::error::{malformed, Error, Result};
 use crate::hash::{Hash, ZERO};
+use crate::hierarchy::{root_apply, RootZone, SignedRootChange, TopLevel};
 use crate::name::Name;
 use crate::smt::{value_digest, Smt, ISSUERS};
 use crate::tvoprf::EvaluatorSet;
@@ -81,10 +82,20 @@ pub struct Manifest {
     /// Namespaces resolved through ORDNS only; never downgraded to legacy DNS.
     pub migrated_scopes: Vec<Name>,
     pub params: Params,
+    /// Top-level domains the network starts with. Only a genesis has them;
+    /// later changes are transactions of their own.
+    pub top_level: Vec<TopLevel>,
 }
 }
 
 impl Manifest {
+    /// The root zone at height zero.
+    pub fn root_zone(&self) -> Result<RootZone> {
+        let mut z = RootZone::default();
+        root_apply(&mut z, &self.top_level)?;
+        Ok(z)
+    }
+
     /// `configuration_id`.
     pub fn digest(&self) -> Hash {
         hash_labelled!("ORNS/manifest/v1", self)
@@ -130,6 +141,13 @@ impl Manifest {
         if !distinct(&self.issuers.iter().map(|i| i.public_key).collect::<Vec<_>>()) {
             return malformed("manifest: duplicate issuer");
         }
+        // The opaque namespace is proved by a program that knows host names only,
+        // and these also end up in the configuration of other servers.
+        let host = |n: &Name| n.is_host() || n.is_root();
+        if !self.issuers.iter().map(|i| &i.scope).chain(&self.migrated_scopes).all(host) {
+            return malformed("manifest: scopes must be host names");
+        }
+        self.root_zone()?;
         let p = &self.params;
         if p.expiry_bucket == 0
             || !p.retention.is_multiple_of(p.expiry_bucket)
@@ -173,7 +191,7 @@ fn manifest_signing_bytes(m: &Manifest) -> Vec<u8> {
 }
 
 /// Counts valid signatures over `msg` by distinct members of `keys`.
-fn count_signatures(keys: &[[u8; 32]], sigs: &[(u64, [u8; 64])], msg: &[u8]) -> Result<usize> {
+pub(crate) fn count_signatures(keys: &[[u8; 32]], sigs: &[(u64, [u8; 64])], msg: &[u8]) -> Result<usize> {
     // Strictly increasing indices make the encoding canonical and distinct.
     if !sigs.windows(2).all(|w| w[0].0 < w[1].0) {
         return Err(Error::InvalidProof("signature list not strictly ordered".into()));
@@ -202,6 +220,9 @@ impl SignedManifest {
             || m.previous_manifest != prev.digest()
         {
             return Err(Error::Conflict("manifest does not follow the current one".into()));
+        }
+        if !m.top_level.is_empty() {
+            return malformed("manifest: top-level domains belong in the genesis or the root zone");
         }
         if m.params.max_grant_lifetime > prev.params.max_grant_lifetime {
             return malformed("manifest: the maximum grant lifetime may not increase");
@@ -237,6 +258,9 @@ pub struct CheckpointBody {
     pub spent_root: [u8; 32],
     pub revocation_root: [u8; 32],
     pub issuer_root: [u8; 32],
+    /// The root zone: every top-level domain, its key and servers.
+    pub root_zone: [u8; 32],
+    pub root_serial: u64,
     pub log_root: [u8; 32],
     pub delta_hash: [u8; 32],
 }
@@ -314,6 +338,8 @@ pub fn genesis_checkpoint(m: &Manifest) -> Checkpoint {
             spent_root: Smt::<()>::new(&SPENT).root(),
             revocation_root: Smt::<()>::new(&REVOKED).root(),
             issuer_root: m.issuer_map().root(),
+            root_zone: m.root_zone().map(|z| z.root()).unwrap_or(ZERO),
+            root_serial: 0,
             log_root: crate::log::empty_root(),
             delta_hash: ZERO,
         },
@@ -328,6 +354,7 @@ pub enum Tx {
     Put { envelope: Envelope, proof: Bytes },
     Revoke { event: RevokeEvent, proof: Bytes },
     Governance(SignedManifest),
+    Root(SignedRootChange),
 }
 
 impl crate::cbor::Cbor for Tx {
@@ -350,6 +377,11 @@ impl crate::cbor::Cbor for Tx {
                 w.uint(2);
                 m.enc(w);
             }
+            Tx::Root(c) => {
+                w.array(2);
+                w.uint(3);
+                c.enc(w);
+            }
         }
     }
     fn dec(r: &mut crate::cbor::Reader) -> Result<Self> {
@@ -358,6 +390,7 @@ impl crate::cbor::Cbor for Tx {
             (0, 3) => Tx::Put { envelope: Envelope::dec(r)?, proof: Bytes::dec(r)? },
             (1, 3) => Tx::Revoke { event: RevokeEvent::dec(r)?, proof: Bytes::dec(r)? },
             (2, 2) => Tx::Governance(SignedManifest::dec(r)?),
+            (3, 2) => Tx::Root(SignedRootChange::dec(r)?),
             _ => return malformed("unknown transaction"),
         };
         r.end();
