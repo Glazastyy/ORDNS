@@ -2,11 +2,11 @@
 
 ## O ORDNS substitui o DNS?
 
-Substitui a resolução dos escopos declarados migrados em cada rede. Os demais nomes continuam no DNS, e a titularidade dos domínios não é alterada.
+Substitui a resolução dos domínios de topo autorizados pela raiz de cada rede e dos escopos opacos. Os demais nomes continuam no DNS, e a titularidade dos domínios não é alterada.
 
 ## É necessário registrar um novo domínio?
 
-O domínio existente é usado. A autoridade de registro do escopo precisa participar da rede ORDNS para emitir a credencial.
+O domínio existente é usado. O domínio de topo precisa participar da rede ORDNS para publicar a delegação.
 
 ## Há uma rede pública?
 
@@ -28,11 +28,19 @@ O sistema mantém um histórico encadeado e usa consenso bizantino entre validad
 
 ## Quem administra a rede?
 
-A governança, definida na fundação, altera por limiar de assinaturas os comitês, as autoridades admitidas e os parâmetros. A titularidade dos nomes compete às autoridades de registro, dentro de seus escopos.
+A governança, definida na fundação, altera por limiar de assinaturas os comitês, as autoridades admitidas e os parâmetros. Também autoriza os domínios de topo. Cada zona é administrada pelo titular da chave indicada na delegação.
+
+## O domínio de topo pode alterar os registros de um domínio?
+
+Não os registros publicados pelo titular, que são assinados com a chave dele. Pode retirar ou substituir a delegação, como no DNS.
+
+## É possível delegar um subdomínio a terceiros?
+
+Sim. O titular do domínio autoriza a chave e os servidores do subdomínio com `ordns zone delegate`, e a administração passa ao novo titular.
 
 ## Uma autoridade de registro pode suspender uma zona?
 
-Pode revogar a credencial, com efeito equivalente ao da suspensão de um domínio no DNS. A revogação consta do histórico sem identificar a zona.
+No modo opaco, pode revogar a credencial, com efeito equivalente ao da suspensão de um domínio no DNS. A revogação consta do histórico sem identificar a zona.
 
 ## Uma réplica pode ser obrigada a bloquear um nome?
 
@@ -40,13 +48,17 @@ Pode revogar a credencial, com efeito equivalente ao da suspensão de um domíni
 
 # Privacidade
 
+## O servidor de uma zona conhece os nomes que ela contém?
+
+O conteúdo é cifrado. Sem avaliadores, que é o padrão, o servidor pode testar nomes prováveis e ler os registros dos que acertar. Com avaliadores, ou no modo opaco, não pode fazê-lo localmente.
+
 ## Os avaliadores conhecem os nomes consultados?
 
 Os avaliadores recebem um elemento de grupo multiplicado por escalar aleatório, cuja distribuição independe do nome. Observam o endereço de origem da requisição, exceto no modo oblíquo.
 
 ## Um subdomínio publicado no ORDNS pode ser descoberto?
 
-Pode, por quem adivinhar o nome e o consultar, ou por divulgação em outro meio, como os logs de transparência de certificados. O sistema impede a obtenção da relação de nomes a partir da base.
+Pode, por quem adivinhar o nome e o consultar, ou por divulgação em outro meio, como os logs de transparência de certificados. No modo opaco e nas zonas com avaliadores, a relação de nomes não pode ser obtida a partir da base.
 
 ## A ocultação do nome dispensa autenticação no serviço?
 
@@ -62,17 +74,25 @@ A enumeração de zonas a partir de cópias, usada também por equipes de defesa
 
 # Operação
 
-## Por que a publicação é demorada?
+## Quanto tempo leva a publicação de um registro?
+
+Na hierarquia, uma ida e volta aos servidores da zona. Os resolvedores em uso percebem a alteração em cerca de 2 segundos.
+
+## O que ocorre se a raiz ou o domínio de topo saírem de operação?
+
+Os domínios já consultados continuam a ser resolvidos, com as chaves e os servidores que o cliente guardou, e os titulares continuam a publicar. Domínios nunca consultados dependem de um resolvedor público que tenha a delegação.
+
+## Por que a publicação no modo opaco é demorada?
 
 O tempo é consumido pela geração da prova de conhecimento zero, de cerca de 1 h 36 min em 4 núcleos. A verificação leva cerca de 18 ms.
 
-## Como tratar alterações urgentes?
+## Como tratar alterações urgentes no modo opaco?
 
 A versão atual não atende alterações em prazo inferior ao da geração da prova. Pode-se publicar um endereço estável e fazer a comutação atrás dele, por balanceador ou proxy.
 
 ## O que ocorre se a rede deixar de finalizar alturas?
 
-Após 60 segundos, os clientes rejeitam o estado por idade, e os nomes dos escopos migrados passam a retornar erro. O limite evita que a interrupção seja usada para ocultar revogações.
+Após 60 segundos, os clientes rejeitam o estado opaco por idade, e os nomes dos escopos opacos passam a retornar erro. O limite evita que a interrupção seja usada para ocultar revogações. A hierarquia não é afetada, exceto quanto a novos domínios de topo.
 
 ## Quantas falhas de validadores são toleradas?
 

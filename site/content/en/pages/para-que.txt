@@ -2,7 +2,7 @@ The applications below follow from the design of the system. Version 0.1 is expe
 
 # Hosting of zones with sensitive names
 
-This applies to organizations whose host names reveal internal infrastructure, customers or projects. The zone of a software provider that assigns a subdomain to each customer (`customer.service.example`) is its customer list. With ORDNS, the hosting provider stores encrypted objects and cannot identify which of them belong to the zone.
+This applies to organizations whose host names reveal internal infrastructure, customers or projects. The zone of a software provider that assigns a subdomain to each customer (`customer.service.example`) is its customer list. With ORDNS, the hosting provider stores encrypted objects. If the zone uses evaluators, it cannot test names against the copy; in the [opaque mode](page:modo-opaco), it does not identify the zone either.
 
 The protection covers storage and lookup of names. A name may still be disclosed by other means, the most frequent being a TLS certificate issued by a public authority, which records the name in certificate transparency logs. Wildcard certificates, or certificates issued by an internal authority, avoid that record. Publishing the zone in the conventional DNS at the same time cancels the confidentiality of the catalogue.
 
@@ -18,9 +18,17 @@ The client detects altered records and false denials of existence, regardless of
 
 The private read modes hide the requested index from the replica, and the oblivious mode hides the client's network address. The levels of protection and their costs are given in [Privacy](page:privacidade).
 
+# Public resolvers
+
+An operator without zones of its own can copy and distribute the records of others. The answers carry the signatures of the holders, and the client verifies them without trusting the operator. The copy also sustains resolution when the root or the top-level domain is out of operation.
+
+# Records changed frequently
+
+In the hierarchy, a change reaches the servers in one round trip and the resolvers in use within about 2 seconds. This interval suits DNS load balancing and service discovery.
+
 # Resistance to selective blocking
 
-Evaluators do not identify the name they operate on and hence cannot refuse a specific one. Replicas can refuse an index once someone has computed it from the name; blocking an entire zone requires knowing and computing every name. The registration authority retains the ability to revoke the zone.
+This section and the next concern the opaque mode. Evaluators do not identify the name they operate on and hence cannot refuse a specific one. Replicas can refuse an index once someone has computed it from the name; blocking an entire zone requires knowing and computing every name. The registration authority retains the ability to revoke the zone.
 
 # Audit and recovery
 
@@ -38,11 +46,10 @@ The implementation combines a threshold oblivious pseudorandom function, distrib
 
 # Cases not served
 
-- Zones without sensitive names. DNSSEC provides authentication at lower cost with mature implementations.
-- Records changed at intervals of seconds or minutes, as in DNS load balancing and service discovery. Proof generation rules out this use.
-- Zones that depend on SRV, CAA, HTTPS, wildcards, delegation of subzones or names with underscores (DKIM, DMARC). Profile 0.1 does not include them.
+- Zones for which authenticating the records is enough. DNSSEC does so with mature implementations.
+- Records changed frequently, in the opaque mode. Proof generation rules out this use.
 - Anonymity against an adversary that observes the entire network. Tor is better suited and can be used in combination.
-- Independence from the registration authority.
+- Independence from the registration authority or the parent zone.
 - Production use, until an audit has been carried out.
 
 # Summary

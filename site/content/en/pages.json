@@ -1,12 +1,12 @@
 {
   "inicio": {
     "title": "ORDNS: Oblivious Replicated Domain Name System",
-    "description": "Domain name system with encrypted records, opaque indices and answers verifiable by the client."
+    "description": "Domain name system with delegation from the root, records signed and encrypted by the holder, and answers verifiable by the client."
   },
   "por-que": {
     "slug": "motivation",
     "title": "Motivation",
-    "description": "Exposure of zones to DNS operators, limits of hashing names and the adopted solution."
+    "description": "Exposure of zones to DNS operators, dependence on the root and the adopted solution."
   },
   "para-que": {
     "slug": "applications",
@@ -16,7 +16,17 @@
   "como-funciona": {
     "slug": "operation",
     "title": "Operation",
-    "description": "Participants and the operations of issuance, publication, resolution, denial and revocation."
+    "description": "Delegation, publication, resolution, public resolvers and unavailability of the root."
+  },
+  "hierarquia": {
+    "slug": "hierarchy",
+    "title": "Hierarchy",
+    "description": "Root, delegations, objects, signatures, indices and key change."
+  },
+  "modo-opaco": {
+    "slug": "opaque-mode",
+    "title": "Opaque mode",
+    "description": "Issuance, publication, resolution, denial and revocation outside the hierarchy."
   },
   "comparacao": {
     "slug": "comparison",
@@ -26,12 +36,12 @@
   "arquitetura": {
     "slug": "architecture",
     "title": "Architecture",
-    "description": "Planes, replicated state, consensus, checkpoints, distribution, manifest and scale."
+    "description": "Zone hierarchy, replicated state, consensus, distribution, manifest and scale."
   },
   "protocolo": {
     "slug": "protocol",
     "title": "Protocol",
-    "description": "Structures and operations of version 0.1."
+    "description": "Structures and operations of the opaque mode."
   },
   "criptografia": {
     "slug": "cryptography",
@@ -61,7 +71,7 @@
   "comecar": {
     "slug": "installation",
     "title": "Installation",
-    "description": "Compiling and running a complete local network."
+    "description": "Compilation, local network and the path from the root to a subdomain."
   },
   "adotar": {
     "slug": "dns-integration",
@@ -71,7 +81,7 @@
   "operar": {
     "slug": "running-a-network",
     "title": "Running a network",
-    "description": "Ceremony, foundation, governance, key renewal and recovery."
+    "description": "Foundation, top-level domains, zone servers, public resolvers and governance."
   },
   "comandos": {
     "slug": "commands",

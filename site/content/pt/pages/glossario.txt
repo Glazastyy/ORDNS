@@ -8,7 +8,7 @@ Autoridade de registro
 :: Entidade que atesta a titularidade de domínios e emite e revoga credenciais.
 
 Avaliador
-:: Operador que detém uma parcela da chave global e participa do cálculo de índices sem acesso aos nomes.
+:: Operador que detém uma parcela da chave de nomes, da rede ou de uma zona, e participa do cálculo de índices sem acesso aos nomes.
 
 AXFR
 :: Transferência completa de uma zona entre servidores DNS.
@@ -29,7 +29,10 @@ Cota
 :: Número de escritas por dia que uma credencial permite.
 
 Credencial
-:: Documento assinado pela autoridade de registro que associa uma chave a uma zona (`Grant`).
+:: No modo opaco, documento assinado pela autoridade de registro que associa uma chave a uma zona (`Grant`).
+
+Delegação
+:: Objeto pelo qual uma zona autoriza a chave e os servidores de uma zona inferior.
 
 DLEQ
 :: Prova de que dois pares de pontos têm o mesmo expoente secreto. Usada para verificar que o avaliador empregou a parcela registrada.
@@ -40,11 +43,14 @@ DNSSEC
 DoH e DoT
 :: DNS transportado sobre HTTPS e sobre TLS.
 
+Domínio de topo
+:: Zona autorizada diretamente pela raiz, como `net`. Em inglês, TLD.
+
 Envelope
 :: Forma publicada de um objeto: índice, versão, prazo, texto cifrado e resumo da prova.
 
 Escopo migrado
-:: Espaço de nomes que a governança declarou servido somente pelo ORDNS.
+:: Domínio de topo da zona raiz ou espaço de nomes opaco que a rede atende com exclusividade.
 
 Falha bizantina
 :: Comportamento arbitrário de um participante, inclusive malicioso.
@@ -79,6 +85,9 @@ Marcador
 Merkle, árvore de
 :: Estrutura que resume um conjunto de dados em um valor e permite provar a presença de um elemento. A variante esparsa permite provar também a ausência.
 
+Modo opaco
+:: Modo em que as réplicas guardam o estado inteiro sem identificar nomes nem titulares. Requer credencial e prova de conhecimento zero.
+
 NODATA
 :: Resposta de que o nome existe, mas não tem registros do tipo pedido.
 
@@ -98,13 +107,19 @@ PIR
 :: Recuperação privada de informação: leitura de um item de um banco sem revelar qual.
 
 Ponte
-:: Programa que mantém uma réplica local e atende consultas DNS.
+:: Programa que resolve e verifica nomes do ORDNS e atende consultas DNS.
+
+Raiz
+:: Zona que contém a relação dos domínios de topo, finalizada pelos validadores.
 
 Relay
 :: No modo oblíquo, intermediário que conhece o endereço do cliente e não tem acesso ao conteúdo.
 
 Réplica
-:: Nó que guarda uma cópia integral do estado e responde a consultas.
+:: Nó que guarda uma cópia integral do estado replicado, com a zona raiz e os escopos opacos.
+
+Resolvedor público
+:: Nó que resolve nomes para terceiros e devolve as assinaturas e provas de cada nível. Não administra zonas.
 
 Revogação
 :: Anulação de uma credencial antes do prazo.
@@ -116,7 +131,7 @@ Stub
 :: Resolvedor local que atende os programas da própria máquina.
 
 Titular
-:: Detentor da chave e da credencial de uma zona. Também chamado de publicador.
+:: Detentor da chave de uma zona. Também chamado de publicador.
 
 TSIG
 :: Assinatura com chave compartilhada para mensagens entre servidores DNS.

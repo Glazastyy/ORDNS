@@ -6,8 +6,9 @@ Versão 0.1, experimental.
 
 # Testes realizados
 
-- Ciclo completo com provas reais: publicação, finalização, resolução, prova de ausência e revogação. A revogação foi executada em segunda sessão, sobre a rede restaurada do disco.
-- Integração com Unbound, BIND, PowerDNS Recursor, Knot Resolver, dnsmasq e CoreDNS. A configuração para systemd-resolved é gerada, mas não foi testada.
+- Hierarquia: delegação da raiz a subdomínios, troca de chaves, assinatura vencida, tentativas de alterar zona alheia e resolução sem raiz nem domínio de topo.
+- Ciclo completo do modo opaco com provas reais: publicação, finalização, resolução, prova de ausência e revogação. A revogação foi executada em segunda sessão, sobre a rede restaurada do disco.
+- Integração com Unbound, BIND, PowerDNS Recursor, Knot Resolver, dnsmasq e CoreDNS, inclusive com a raiz e o domínio de topo desligados. A configuração para systemd-resolved é gerada, mas não foi testada.
 - Leitura por transferência de uma zona de 100 mil nomes a partir de BIND e NSD, sem publicação.
 - Rede entre operadores independentes: cerimônia distribuída, fundação, renovação de parcelas e recuperação de zona.
 - Ataques relacionados em [Segurança](page:seguranca#ataques-ensaiados).
@@ -21,7 +22,9 @@ Todos os testes foram executados em uma única máquina, com rede local ou emula
 - Demonstração formal da função com limiar e da relação provada.
 - Operação em rede real.
 - Redução do tempo de geração de provas, inclusive com GPU.
-- Tipos de registro além de A, AAAA, CNAME, MX e TXT.
+- Detecção de versões divergentes de uma mesma zona.
+- Rótulos com sublinhado no modo opaco.
+- Zonas com mais de 100 mil nomes.
 - Suporte a módulos de segurança em hardware.
 - Cliente nativo para navegadores e dispositivos móveis.
 - Publicação do código-fonte.
@@ -30,18 +33,17 @@ Todos os testes foram executados em uma única máquina, com rede local ou emula
 
 As etapas estão em ordem de execução, sem datas definidas.
 
-1. Piloto em servidores geograficamente distribuídos, com provas reais.
+1. Piloto da hierarquia em servidores geograficamente distribuídos.
 2. Geração de provas em GPU, redução da relação provada e tratamento da concorrência entre provas e revogações.
 3. Revisão externa da especificação.
 4. Publicação do código-fonte e dos vetores de teste.
-5. Inclusão de SRV, CAA e nomes com sublinhado.
-6. Auditoria do código.
+5. Auditoria do código.
 
 O uso em produção será avaliado após a última etapa.
 
 # Condições de revisão do projeto
 
-O projeto será revisto caso se encontre falha não corrigível na construção com limiar ou caso o tempo de geração de provas não possa ser reduzido a valores compatíveis com o uso cotidiano. Neste último caso o sistema ficaria restrito a zonas de alteração pouco frequente. A viabilidade também depende da adesão de organizações independentes para compor os comitês.
+O projeto será revisto caso se encontre falha não corrigível na construção com limiar ou caso o tempo de geração de provas não possa ser reduzido a valores compatíveis com o uso cotidiano. Neste último caso o modo opaco ficaria restrito a zonas de alteração pouco frequente. A viabilidade também depende da adesão de organizações independentes para compor os comitês.
 
 # Contribuições
 

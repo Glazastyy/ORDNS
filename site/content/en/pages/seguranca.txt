@@ -15,14 +15,22 @@ Observation of the entire network, decisions of the registration authority withi
 
 # Intended properties
 
-- Confidentiality of the catalogue: a holder of the database cannot test names without the participation of the evaluators.
-- Unlinkability: published data does not relate objects of the same zone. Timing correlation is addressed in [Privacy](page:privacidade#publication).
-- Authorization: changing a name requires a valid credential that covers it.
+- Delegated authority: only the key named by the parent zone changes a zone, and servers and resolvers cannot produce an accepted answer without its signature.
+- Continuity: interruption of the root and top-level domains does not invalidate delegations already verified.
+- Confidentiality of the catalogue, in the opaque mode or in a zone with evaluators: a holder of the database cannot test names without the participation of the evaluators.
+- Unlinkability, in the opaque mode: published data does not relate objects of the same zone. Timing correlation is addressed in [Privacy](page:privacidade#publication-in-the-opaque-mode).
+- Authorization, in the opaque mode: changing a name requires a valid credential that covers it.
 - Integrity: replicas can neither alter records nor falsely deny their existence.
-- Freshness: the client rejects a state older than 60 seconds or earlier than the last one observed.
+- Freshness: the client rejects a zone version that has expired or is earlier than the last one observed and, in the opaque mode, a state older than 60 seconds.
 - Availability: service continues when part of the operators fail, within the limits of each committee.
 
 # Consequences of compromise
+
+## Hierarchy
+
+{table:compromissos-hierarquia}
+
+## Opaque mode
 
 {table:compromissos}
 
@@ -42,6 +50,14 @@ Each row corresponds to automated tests run on every change to the code, to a me
 
 # Known limitations
 
+## Divergent versions of a zone
+
+Zones below the root do not go through consensus. The holder, or whoever obtains its key, can sign different versions with the same number and present them to different audiences. The client detects rollback and expiry, and does not detect this divergence.
+
+## Withdrawal of a delegation during an interruption
+
+A client that has lost contact with the parent zone continues to accept the delegation it knows. If that delegation has been withdrawn or replaced in the meantime, the change reaches the client only when contact is restored. The same applies to a compromised old key, which the client accepts until it obtains the new delegation.
+
 ## Concurrency between proofs and revocations
 
 A proof is anchored to a recent state and becomes invalid if the revocation list changes before its inclusion. With proofs that take more than one hour and several revocations per day in the network, a publisher may have to redo them repeatedly. The problem worsens with the size of the network. Correcting it requires a change to the proven relation.
@@ -60,7 +76,7 @@ A replica can refuse specific indices. If every replica reachable by the client 
 
 ## Isolated client
 
-A client without a previous state and with access only to an attacker's nodes may receive a state up to 60 seconds old, or older if the attacker also controls the client's clock.
+A client without a previous state and with access only to an attacker's nodes may receive an old version of a zone, until its signature expires, and an opaque state up to 60 seconds old, or older if the attacker also controls the client's clock.
 
 ## Distribution of the network file
 

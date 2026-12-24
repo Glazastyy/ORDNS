@@ -1,13 +1,26 @@
-# Data hidden from the infrastructure
+# Data hidden in the hierarchy
 
-In every mode of use, replicas, validators and evaluators have no access to:
+The servers of a zone of the hierarchy hold encrypted objects and know which zone they belong to, how many there are and when each change occurs. Protection of the name looked up depends on how indices are computed:
+
+- without evaluators, which is the default, a server that has the delegation can compute the index of likely names and thereby recognize lookups and read the records;
+- with evaluators, this test requires their participation.
+
+The top-level domain observes the first lookup by each client in a domain. Later ones go directly to the servers of the domain. A public resolver observes the names it is asked for.
+
+The private read modes and the oblivious mode also apply to the hierarchy.
+
+# Data hidden in the opaque mode
+
+In every read mode, replicas, validators and evaluators have no access to:
 
 - the name and record type requested;
 - the content of records;
 - the zone, the holder and the issuing authority;
-- the relation between objects of the same zone, except for [timing correlation](page:privacidade#publication).
+- the relation between objects of the same zone, except for [timing correlation](page:privacidade#publication-in-the-opaque-mode).
 
 # Data observable by each participant
+
+The table concerns the opaque mode.
 
 {table:visao}
 
@@ -37,7 +50,7 @@ The replica processes an encrypted query. The protection holds even if all repli
 
 The read takes place on the local machine, from a replica of one's own or through the [bridge](page:adotar). Evaluators receive a blinded point on the first resolution of each name.
 
-# Publication
+# Publication in the opaque mode
 
 The credential and the zone remain hidden by the proof. The time of submission is observable. In a test with several zones that published their names in sequence, proximity in time was enough to group every object correctly by zone. With a random delay of up to 40 seconds, comparable to the interval between publications of third parties, the observer's result was equivalent to chance.
 
@@ -50,6 +63,8 @@ The available measures are:
 The effectiveness of these measures depends on the volume of publications by third parties and is reduced in small networks.
 
 # Residual metadata
+
+In the opaque mode, the following remain observable:
 
 - Total number of objects.
 - Sequence of updates of each index, with the respective times.
@@ -67,7 +82,7 @@ The effectiveness of these measures depends on the volume of publications by thi
 
 # Use of the bridge
 
-The bridge receives DNS queries in the clear, and its operator has the same visibility as the operator of a recursive resolver. The other ORDNS participants do not observe the queries of the network it serves, save for the blinded point sent to the evaluators on the first resolution of each name.
+The bridge receives DNS queries in the clear, and its operator has the same visibility as the operator of a recursive resolver. The servers of the zones looked up observe the address of the bridge. In the opaque mode, the other participants do not observe the queries of the network it serves, save for the blinded point sent to the evaluators on the first resolution of each name.
 
 # Global adversary
 

@@ -5,7 +5,7 @@ AXFR
 :: Complete transfer of a zone between DNS servers.
 
 Bridge
-:: Program that keeps a local replica and answers DNS queries.
+:: Program that resolves and verifies ORDNS names and answers DNS queries.
 
 Bucket
 :: Subtree of the authenticated map, the unit read in the private modes.
@@ -20,7 +20,10 @@ Checkpoint
 :: Digest of the state at a height, signed by more than two thirds of the validators.
 
 Credential
-:: Document signed by the registration authority that binds a key to a zone (`Grant`).
+:: In the opaque mode, document signed by the registration authority that binds a key to a zone (`Grant`).
+
+Delegation
+:: Object by which a zone authorizes the key and servers of a zone below it.
 
 DLEQ
 :: Proof that two pairs of points have the same secret exponent. Used to verify that the evaluator applied its registered share.
@@ -35,7 +38,7 @@ Envelope
 :: Published form of an object: index, version, expiry, ciphertext and digest of the proof.
 
 Evaluator
-:: Operator that holds a share of the global key and takes part in the computation of indices without access to the names.
+:: Operator that holds a share of the naming key, of the network or of a zone, and takes part in the computation of indices without access to the names.
 
 Finality
 :: Assurance that a confirmed change will not be reverted.
@@ -53,7 +56,7 @@ Height
 :: Ordinal number of a finalized state of the network.
 
 Holder
-:: Owner of the key and credential of a zone. Also called publisher.
+:: Owner of the key of a zone. Also called publisher.
 
 Homomorphic encryption
 :: Encryption that permits computation on encrypted data without decrypting it.
@@ -65,7 +68,7 @@ Merkle tree
 :: Structure that summarizes a data set in one value and permits a proof that an element is present. The sparse variant also permits a proof of absence.
 
 Migrated scope
-:: Name space that the governance has declared to be served only by ORDNS.
+:: Top-level domain of the root zone or opaque name space served exclusively by the network.
 
 NODATA
 :: Answer that the name exists but has no records of the requested type.
@@ -85,8 +88,14 @@ OHTTP
 Opaque index
 :: 256-bit number that locates an object and does not reveal its name.
 
+Opaque mode
+:: Mode in which replicas hold the entire state without identifying names or holders. Requires a credential and a zero-knowledge proof.
+
 PIR
 :: Private information retrieval: reading an item of a database without revealing which.
+
+Public resolver
+:: Node that resolves names for third parties and returns the signatures and proofs of each level. It administers no zones.
 
 Quota
 :: Number of writes per day permitted by a credential.
@@ -98,13 +107,16 @@ Relay
 :: In the oblivious mode, the intermediary that knows the client's address and has no access to the content.
 
 Replica
-:: Node that keeps a full copy of the state and answers lookups.
+:: Node that keeps a full copy of the replicated state, with the root zone and the opaque scopes.
 
 Revocation
 :: Cancellation of a credential before its expiry.
 
 ristretto255
 :: Elliptic curve group used by the pseudorandom function.
+
+Root
+:: Zone containing the list of top-level domains, finalized by the validators.
 
 Share
 :: Fraction of the global key held by an evaluator.
@@ -114,6 +126,9 @@ Stub
 
 Threshold
 :: Minimum number of participants needed for an operation. Written `t`.
+
+Top-level domain
+:: Zone authorized directly by the root, such as `net`. Abbreviated TLD.
 
 TSIG
 :: Shared-key signature for messages between DNS servers.

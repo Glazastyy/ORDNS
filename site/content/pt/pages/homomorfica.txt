@@ -1,4 +1,4 @@
-O modo homomórfico permite que uma única réplica responda a uma consulta sem conhecer o índice solicitado nem o objeto devolvido. A técnica é a recuperação privada de informação (PIR) computacional.
+O modo homomórfico permite que uma única réplica responda a uma consulta sem conhecer o índice solicitado nem o objeto devolvido. A técnica é a recuperação privada de informação (PIR) computacional. Aplica-se às zonas da hierarquia, em que a base é a zona, e ao modo opaco, em que a base é o estado inteiro.
 
 # Motivação
 

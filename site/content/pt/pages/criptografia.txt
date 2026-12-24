@@ -2,6 +2,8 @@
 
 {table:suite}
 
+A hierarquia usa assinaturas, resumos, derivação e cifragem da mesma suíte. A função pseudoaleatória é opcional nas zonas da hierarquia, com chave e avaliadores próprios de cada zona. As provas de conhecimento zero e a geração distribuída da chave aplicam-se ao modo opaco.
+
 A suíte é fixa em cada versão do protocolo, sem negociação por conexão.
 
 # Função pseudoaleatória oblíqua com limiar

@@ -2,6 +2,8 @@
 
 {table:suite}
 
+The hierarchy uses the signatures, digests, derivation and encryption of the same suite. The pseudorandom function is optional in zones of the hierarchy, with a key and evaluators specific to each zone. Zero-knowledge proofs and distributed key generation apply to the opaque mode.
+
 The suite is fixed in each protocol version, without negotiation per connection.
 
 # Threshold oblivious pseudorandom function

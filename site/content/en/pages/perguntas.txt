@@ -2,11 +2,11 @@
 
 ## Does ORDNS replace the DNS?
 
-It replaces resolution of the scopes declared as migrated in each network. Other names remain in the DNS, and ownership of domains is unchanged.
+It replaces resolution of the top-level domains authorized by the root of each network and of the opaque scopes. Other names remain in the DNS, and ownership of domains is unchanged.
 
 ## Is it necessary to register a new domain?
 
-The existing domain is used. The registration authority of the scope must take part in the ORDNS network in order to issue the credential.
+The existing domain is used. The top-level domain must take part in the ORDNS network in order to publish the delegation.
 
 ## Is there a public network?
 
@@ -28,11 +28,19 @@ The system keeps a chained history and uses Byzantine consensus among validators
 
 ## Who administers the network?
 
-The governance, defined at foundation, changes the committees, the admitted authorities and the parameters by a threshold of signatures. Ownership of names is the responsibility of the registration authorities, within their scopes.
+The governance, defined at foundation, changes the committees, the admitted authorities and the parameters by a threshold of signatures. It also authorizes the top-level domains. Each zone is administered by the holder of the key named in the delegation.
+
+## Can the top-level domain change the records of a domain?
+
+Not the records published by the holder, which are signed with its key. It can withdraw or replace the delegation, as in the DNS.
+
+## Can a subdomain be delegated to a third party?
+
+Yes. The holder of the domain authorizes the key and servers of the subdomain with `ordns zone delegate`, and administration passes to the new holder.
 
 ## Can a registration authority suspend a zone?
 
-It can revoke the credential, with an effect equivalent to the suspension of a domain in the DNS. The revocation appears in the history without identifying the zone.
+In the opaque mode, it can revoke the credential, with an effect equivalent to the suspension of a domain in the DNS. The revocation appears in the history without identifying the zone.
 
 ## Can a replica be compelled to block a name?
 
@@ -40,13 +48,17 @@ An index can be blocked, provided that it has been computed from the name. Other
 
 # Privacy
 
+## Does the server of a zone know the names it contains?
+
+The content is encrypted. Without evaluators, which is the default, the server can test likely names and read the records of those it guesses. With evaluators, or in the opaque mode, it cannot do so locally.
+
 ## Do the evaluators know the names looked up?
 
 Evaluators receive a group element multiplied by a random scalar, whose distribution is independent of the name. They observe the source address of the request, except in the oblivious mode.
 
 ## Can a subdomain published in ORDNS be discovered?
 
-It can, by anyone who guesses the name and looks it up, or through disclosure elsewhere, such as in certificate transparency logs. The system prevents the list of names from being obtained from the database.
+It can, by anyone who guesses the name and looks it up, or through disclosure elsewhere, such as in certificate transparency logs. In the opaque mode and in zones with evaluators, the list of names cannot be obtained from the database.
 
 ## Does hiding the name dispense with authentication in the service?
 
@@ -62,17 +74,25 @@ Enumerating zones from copies, a method also used by defence teams, is no longer
 
 # Operation
 
-## Why does publication take so long?
+## How long does it take to publish a record?
+
+In the hierarchy, one round trip to the servers of the zone. Resolvers in use notice the change within about 2 seconds.
+
+## What happens if the root or the top-level domain goes out of operation?
+
+Domains already looked up continue to be resolved, with the keys and servers the client has kept, and holders continue to publish. Domains never looked up depend on a public resolver that has the delegation.
+
+## Why does publication take so long in the opaque mode?
 
 The time is spent generating the zero-knowledge proof, about 1 h 36 min on 4 cores. Verification takes about 18 ms.
 
-## How are urgent changes handled?
+## How are urgent changes handled in the opaque mode?
 
 The current version does not serve changes needed sooner than the time to generate a proof. A stable address can be published and the switch made behind it, by a load balancer or proxy.
 
 ## What happens if the network stops finalizing heights?
 
-After 60 seconds, clients reject the state because of its age, and names in the migrated scopes return an error. The limit prevents an interruption from being used to hide revocations.
+After 60 seconds, clients reject the opaque state because of its age, and names in the opaque scopes return an error. The limit prevents an interruption from being used to hide revocations. The hierarchy is not affected, except for new top-level domains.
 
 ## How many validator failures are tolerated?
 

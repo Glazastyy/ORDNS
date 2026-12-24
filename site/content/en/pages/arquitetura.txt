@@ -1,3 +1,22 @@
+The network has two parts. The hierarchy distributes authority among the root, the top-level domains and the holders, and each zone is published on the holder's servers. The replicated state contains the root zone and the scopes of the [opaque mode](page:modo-opaco), and is maintained by consensus.
+
+# Zone hierarchy
+
+    governance ──signs──▶ root zone ──▶ validators finalize ──▶ replicas
+                                │ delegation
+                                ▼
+                     top-level domain ──▶ servers of the top-level domain
+                                │ delegation
+                                ▼
+                            holder ──▶ servers of the holder
+                                │ delegation            │ signed zone
+                                ▼                       ▼
+                           subdomain            public resolvers
+
+The root serves the list of top-level domains, and changes to zones do not pass through it. The load on the validators hence depends on the number of changes to the list of top-level domains. The structures are in [Hierarchy](page:hierarquia).
+
+The following sections concern the replicated state.
+
 # Separation of functions
 
 The system distinguishes three functions that in the DNS usually fall to the same operator:
@@ -26,12 +45,13 @@ The unit of the distribution plane is the object, which corresponds to one name.
 
 # Roles
 
-The duties of each role are listed in [Operation](page:como-funciona#participants). An organization may perform more than one role, subject to three restrictions: evaluators must be independent of each other, validators likewise, and the relay and gateway of one lookup must have different operators. Running a replica is open to anyone and requires no admission.
+The duties of each role are listed in [Operation](page:modo-opaco#participants). An organization may perform more than one role, subject to three restrictions: evaluators must be independent of each other, validators likewise, and the relay and gateway of one lookup must have different operators. Running a replica is open to anyone and requires no admission.
 
 # Replicated state
 
 Each replica holds in full:
 
+- root zone: top-level domains and their delegations;
 - records: a map from index to encrypted envelope;
 - spent nullifiers: values that prevent reuse of a quota unit;
 - revocations: identifiers of revoked credentials;
@@ -43,7 +63,7 @@ The maps are sparse Merkle trees of 256 levels, in which empty subtrees have a k
 
 # Checkpoints
 
-The checkpoint of a height contains the network identity, the height, the digest of the previous checkpoint, the time, the digest of the configuration, the generation of the global key, the roots of the maps, the root of the history and the digest of the changes. It is valid with signatures from more than two thirds of the validators (3 of 4 in the laboratory profile).
+The checkpoint of a height contains the network identity, the height, the digest of the previous checkpoint, the time, the digest of the configuration, the generation of the global key, the roots of the maps, including that of the root zone, the root of the history and the digest of the changes. It is valid with signatures from more than two thirds of the validators (3 of 4 in the laboratory profile).
 
 The initial network file and one valid checkpoint suffice to verify the answer of any replica.
 
@@ -93,7 +113,9 @@ Clients verify the sequence of manifests from the genesis, and can thereby follo
 
 # Scale
 
-The state in version 0.1 is a single one, without partitioning. The following limits result from that choice.
+Zones of the hierarchy are independent of each other and can be kept on different servers. Changing one name in a zone of 100 thousand names took less than 1 ms of processing; larger zones have not been measured.
+
+The rest of this section concerns the opaque mode. The state in version 0.1 is a single one, without partitioning. The following limits result from that choice.
 
 The limit of 16 publications per height, with one height every 5 seconds, amounts to 3.2 publications per second, or 1.9 million per week. As the maximum lifetime of a record is 7 days, this is also the approximate number of names that a network with the default parameters can maintain. The limit per height is configurable and is bounded by the time needed to verify proofs.
 

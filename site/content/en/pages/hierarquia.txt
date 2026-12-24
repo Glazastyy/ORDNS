@@ -1,0 +1,59 @@
+Structures of the zone hierarchy. The corresponding operations are in [Operation](page:como-funciona).
+
+# Zone
+
+Each zone is an authenticated map of its own, with one object per name, signed as a whole by the holder's key. The zone is identified by a 256-bit value drawn at creation, which does not change when the key does.
+
+# Root
+
+The root zone contains only the list of top-level domains and their delegations. It is part of the state finalized by the validators, and its digest appears in every checkpoint. A change to it is signed by the governance threshold and numbered in sequence.
+
+# Delegation
+
+{table:delegacao}
+
+The delegation is an object of the parent zone. Besides it, the delegated name may have NS and DS records there, for use by the conventional DNS.
+
+The delegation request is signed with the applicant's key, which demonstrates possession of the key.
+
+# Object
+
+An object holds the record sets of one name, encrypted with AES-256-GCM-SIV. The content is padded to the next power of two, with a minimum of 256 octets and a maximum of 1 MiB.
+
+The index of the name, the ciphertext and, in a delegation, the identifier of the delegated zone are public. The latter lets servers verify a chain of delegations without knowing the names.
+
+# Zone signature
+
+The holder's Ed25519 signature covers the identifiers of the network and of the zone, the key, the version number, the root of the tree, the number of objects, the rule for computing indices, and the times of issue and expiry. The client rejects a version earlier than the last one observed and an expired signature.
+
+# Indices
+
+There are two ways to convert a name into an index and a read key, chosen by the holder when the zone is created:
+
+- direct: by a hash of the name with the zone identifier. Whoever knows the delegation, including the server, can test names against the stored zone;
+- with evaluators: by a threshold oblivious pseudorandom function whose key is shared among evaluators named by the holder. Testing names requires their participation.
+
+The direct form is the default. With evaluators, the first lookup of each name requires one additional round trip.
+
+# Admission by servers
+
+A server accepts a zone by agreement with the holder (`ordns server admit`) or, in open mode, upon the chain of signatures that links the zone to the root. The servers of one zone exchange versions among themselves, and a server that was out of operation receives the changes it missed.
+
+# Key change
+
+1. The holder generates the new key with `ordns zone rotate`. Both keys remain in use.
+2. It sends a new request to the parent zone, which updates the delegation.
+3. Once the cache period of the previous delegation has elapsed, 1 hour by default, it disables the old key with `ordns zone retire`.
+
+If the key is lost, the parent zone authorizes a new key in the same way as the first.
+
+# Record types
+
+88 types are recognized, among them A, AAAA, NS, CNAME, DNAME, SOA, PTR, MX, TXT, SRV, NAPTR, CAA, TLSA, SSHFP, SVCB, HTTPS, URI, LOC, CERT, DS, DNSKEY, RRSIG, NSEC and NSEC3. The others use the generic notation of RFC 3597. The input format is that of the master files of RFC 1035.
+
+# Limitations
+
+- Zones below the root do not go through consensus. A holder can sign two versions and present them to different audiences without the client noticing.
+- Servers know which zone each object belongs to, the number of objects and the time of changes.
+- The withdrawal of a delegation reaches only clients able to query the parent zone or an updated resolver.
+- The holder of the parent zone can replace the delegation and take over the domain, as in the DNS.

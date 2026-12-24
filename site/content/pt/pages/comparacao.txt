@@ -8,11 +8,13 @@ O valor "parcial" indica proteção dependente de configuração ou restrita a p
 
 Autentica os registros por assinaturas verificadas a partir da raiz. É padronizado e amplamente implementado. O conteúdo permanece em claro para o operador do servidor.
 
-Na negação de existência, o NSEC identifica os nomes vizinhos e permite percorrer a zona; o NSEC3 substitui os nomes por hashes sujeitos a ataque de dicionário. A assinatura de negações em tempo real evita a enumeração, ao custo de manter uma chave de assinatura em cada servidor exposto. No ORDNS a negação é provada contra o estado assinado e não requer chave na réplica.
+Na negação de existência, o NSEC identifica os nomes vizinhos e permite percorrer a zona; o NSEC3 substitui os nomes por hashes sujeitos a ataque de dicionário. A assinatura de negações em tempo real evita a enumeração, ao custo de manter uma chave de assinatura em cada servidor exposto. No ORDNS a negação é provada contra a versão assinada da zona e não requer chave no servidor.
+
+As duas hierarquias de confiança são semelhantes: a zona superior autentica a chave da inferior. No ORDNS a delegação também indica os servidores com os respectivos certificados, a zona é assinada por inteiro em uma única operação e as delegações conhecidas permanecem utilizáveis quando a zona superior deixa de responder.
 
 # NSEC5
 
-Proposta de Goldberg e outros (NDSS 2015) que emprega uma função pseudoaleatória verificável para impedir a enumeração. Os autores demonstram que, sob requisitos de integridade contra servidores desonestos, o servidor precisa de uma chave secreta para responder. No NSEC5 essa chave fica em cada servidor da zona, que continua com acesso ao conteúdo. No ORDNS a chave é única para todas as zonas e está repartida entre os avaliadores.
+Proposta de Goldberg e outros (NDSS 2015) que emprega uma função pseudoaleatória verificável para impedir a enumeração. Os autores demonstram que, sob requisitos de integridade contra servidores desonestos, o servidor precisa de uma chave secreta para responder. No NSEC5 essa chave fica em cada servidor da zona, que continua com acesso ao conteúdo. No ORDNS a chave é repartida entre avaliadores: única para todas as zonas no modo opaco, própria de cada zona que os adote na hierarquia.
 
 # DoT, DoH e DoQ
 
@@ -30,7 +32,7 @@ Definida na RFC 9156, reduz a informação enviada aos servidores da raiz e dos 
 
 O GNS (RFC 9498) é o sistema especificado de objetivo mais próximo. Os registros são cifrados e distribuídos em uma tabela hash distribuída, e a consulta não revela o nome aos nós de armazenamento.
 
-A zona do GNS é identificada por chave pública, e a resolução parte de raízes definidas localmente pelo usuário, que pode adotar uma configuração distribuída com o programa. O ORDNS usa a hierarquia existente. Quem conhece a chave pública de uma zona do GNS pode testar nomes contra os blocos a que tiver acesso; no ORDNS o teste requer os avaliadores. As réplicas do ORDNS mantêm o estado integral e provam ausências, função que a tabela distribuída não oferece.
+A zona do GNS é identificada por chave pública, e a resolução parte de raízes definidas localmente pelo usuário, que pode adotar uma configuração distribuída com o programa. O ORDNS usa a hierarquia existente. Quem conhece a chave pública de uma zona do GNS pode testar nomes contra os blocos a que tiver acesso; no ORDNS, com avaliadores, o teste requer a participação deles. Os servidores do ORDNS provam ausências, função que a tabela distribuída não oferece.
 
 O GNS dispensa comitês, provas de conhecimento zero e autoridades de registro, com custo de publicação muito inferior.
 
@@ -53,7 +55,7 @@ A manutenção de zonas interna e externa atende os nomes usados apenas na rede 
 # Desvantagens do ORDNS
 
 - Não há uso em produção, ao contrário de todos os demais sistemas citados, exceto o NSEC5.
-- A primeira resolução de um nome é mais lenta que no DNS.
-- A publicação requer prova de conhecimento zero, com custo de geração elevado.
-- São aceitos apenas cinco tipos de registro.
-- A operação envolve avaliadores, validadores, réplicas e governança, além dos relays opcionais.
+- Na configuração padrão da hierarquia, o servidor da zona pode testar nomes prováveis.
+- No modo opaco, a primeira resolução de um nome é mais lenta que no DNS, e a publicação requer prova de conhecimento zero, com custo de geração elevado.
+- A assinatura das zonas precisa ser renovada periodicamente.
+- A operação da raiz envolve validadores, réplicas e governança. O modo opaco acrescenta avaliadores e autoridades de registro.

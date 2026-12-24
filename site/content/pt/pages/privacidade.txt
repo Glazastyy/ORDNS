@@ -1,13 +1,26 @@
-# Dados ocultos da infraestrutura
+# Dados ocultos na hierarquia
 
-Em todos os modos de uso, réplicas, validadores e avaliadores não têm acesso a:
+Os servidores de uma zona da hierarquia guardam objetos cifrados e conhecem a zona a que pertencem, a quantidade deles e o momento de cada alteração. O nome consultado fica sujeito à forma de cálculo dos índices:
+
+- sem avaliadores, que é o padrão, o servidor que tem a delegação pode calcular o índice de nomes prováveis e, com isso, reconhecer consultas e ler os registros;
+- com avaliadores, esse teste requer a participação deles.
+
+O domínio de topo observa a primeira consulta de cada cliente a um domínio. As seguintes vão diretamente aos servidores do domínio. O resolvedor público observa os nomes que lhe são pedidos.
+
+Os modos de leitura privada e o modo oblíquo aplicam-se também à hierarquia.
+
+# Dados ocultos no modo opaco
+
+Em todos os modos de leitura, réplicas, validadores e avaliadores não têm acesso a:
 
 - nome e tipo de registro consultados;
 - conteúdo dos registros;
 - zona, titular e autoridade emissora;
-- relação entre objetos da mesma zona, ressalvada a [correlação temporal](page:privacidade#publicacao).
+- relação entre objetos da mesma zona, ressalvada a [correlação temporal](page:privacidade#publicacao-no-modo-opaco).
 
 # Dados observáveis por participante
+
+A tabela se refere ao modo opaco.
 
 {table:visao}
 
@@ -37,7 +50,7 @@ A réplica processa uma consulta cifrada. A proteção se mantém mesmo que toda
 
 A leitura é feita no próprio equipamento, por réplica própria ou pela [ponte](page:adotar). Os avaliadores recebem um ponto cegado na primeira resolução de cada nome.
 
-# Publicação
+# Publicação no modo opaco
 
 A credencial e a zona permanecem ocultas pela prova. O instante de envio é observável. Em ensaio com várias zonas que publicaram seus nomes em sequência, a proximidade temporal permitiu agrupar corretamente todos os objetos por zona. Com atraso aleatório de até 40 segundos, comparável ao intervalo entre publicações de terceiros, o resultado do observador foi equivalente ao acaso.
 
@@ -50,6 +63,8 @@ As medidas disponíveis são:
 A eficácia dessas medidas depende do volume de publicações de terceiros e é reduzida em redes pequenas.
 
 # Metadados residuais
+
+No modo opaco, permanecem observáveis:
 
 - Número total de objetos.
 - Sequência de atualizações de cada índice, com os respectivos instantes.
@@ -67,7 +82,7 @@ A eficácia dessas medidas depende do volume de publicações de terceiros e é 
 
 # Uso da ponte
 
-A ponte recebe consultas DNS em claro, e seu operador tem a mesma visibilidade do operador de um resolvedor recursivo. Os demais participantes do ORDNS não observam as consultas da rede atendida, salvo o ponto cegado enviado aos avaliadores na primeira resolução de cada nome.
+A ponte recebe consultas DNS em claro, e seu operador tem a mesma visibilidade do operador de um resolvedor recursivo. Os servidores das zonas consultadas observam o endereço da ponte. No modo opaco, os demais participantes não observam as consultas da rede atendida, salvo o ponto cegado enviado aos avaliadores na primeira resolução de cada nome.
 
 # Adversário global
 

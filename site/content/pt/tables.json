@@ -8,11 +8,11 @@
     "rows": [
       [
         "Zona com nomes que revelam clientes, projetos ou infraestrutura",
-        "Adequado, observada a exposição por certificados TLS"
+        "Adequado com avaliadores ou no modo opaco, observada a exposição por certificados TLS"
       ],
       [
         "Hospedagem de zonas de terceiros sem acesso ao conteúdo",
-        "Adequado"
+        "Adequado, com avaliadores ou no modo opaco"
       ],
       [
         "Consórcio com réplicas mantidas por todos os membros",
@@ -28,18 +28,18 @@
       ],
       [
         "Registros alterados a cada minuto",
-        "Inadequado"
+        "Adequado na hierarquia; inadequado no modo opaco"
       ],
       [
         "Zona com SRV, CAA, curingas ou DKIM",
-        "Não suportado na versão 0.1"
+        "Adequado na hierarquia"
       ],
       [
         "Anonimato contra observador de toda a rede",
         "Fora do modelo de adversário"
       ],
       [
-        "Independência da autoridade de registro",
+        "Independência da zona superior ou da autoridade de registro",
         "Fora do escopo"
       ],
       [
@@ -160,7 +160,7 @@
         "sim",
         "sim",
         "sim, com os modos privados",
-        "sim",
+        "com avaliadores ou no modo opaco",
         "sim"
       ],
       [
@@ -168,13 +168,13 @@
         "até a ponte",
         "depende do trecho até a ponte",
         "não",
-        "sim",
+        "com avaliadores ou no modo opaco",
         "sim"
       ]
     ]
   },
   "papeis": {
-    "caption": "Papéis da rede",
+    "caption": "Papéis no modo opaco",
     "columns": [
       "Papel",
       "Atribuição",
@@ -229,7 +229,7 @@
     ]
   },
   "parametros": {
-    "caption": "Parâmetros padrão da versão 0.1",
+    "caption": "Parâmetros padrão do estado replicado e do modo opaco",
     "columns": [
       "Parâmetro",
       "Valor"
@@ -728,6 +728,22 @@
     ],
     "rows": [
       [
+        "Titular que assina por zona alheia",
+        "Recusado por servidores e clientes"
+      ],
+      [
+        "Resolvedor público ou servidor que altera a resposta",
+        "Detectado pelo cliente"
+      ],
+      [
+        "Raiz e domínio de topo fora de operação",
+        "Domínios conhecidos resolvidos, inclusive após reiniciar o cliente"
+      ],
+      [
+        "Zona com assinatura vencida",
+        "Registros recusados; delegações mantidas"
+      ],
+      [
         "Dicionário contra cópia da base",
         "0 de 128 nomes recuperados, com todos presentes no dicionário (NSEC3: 128 de 128)"
       ],
@@ -1086,6 +1102,10 @@
         "Primeira altura ainda não finalizada; repetir após alguns segundos"
       ],
       [
+        "Zona ainda não delegada ao publicar",
+        "A zona superior não processou o pedido, ou o servidor não a admitiu com `ordns server admit`"
+      ],
+      [
         "O cliente informa estado de outra rede",
         "Rede recriada; apagar o estado do cliente, no diretório de `directory.json`"
       ],
@@ -1236,7 +1256,7 @@
       ],
       [
         "`ordns bridge`",
-        "Atende DNS a outros resolvedores a partir de réplica local"
+        "Atende DNS a outros resolvedores"
       ],
       [
         "`ordns connect SERVIDOR`",
@@ -1261,35 +1281,47 @@
     "rows": [
       [
         "`init`",
-        "Gera as chaves e o pedido de credencial; `--recovery` gera também a chave de recuperação"
+        "Gera a chave da zona e o pedido à zona superior; `--server` indica os servidores e `--evaluator`, os avaliadores"
       ],
       [
-        "`install`",
-        "Instala a credencial recebida"
+        "`request`",
+        "Gera novo pedido, como na mudança de servidores"
       ],
       [
-        "`set`",
-        "Publica todos os registros de um nome"
+        "`delegate`, `undelegate`",
+        "Autoriza ou desautoriza uma zona inferior"
       ],
       [
-        "`delete`",
-        "Publica a remoção de um nome"
+        "`set`, `delete`",
+        "Publica todos os registros de um nome, ou os remove"
       ],
       [
-        "`list`",
-        "Lista o inventário local"
-      ],
-      [
-        "`renew`",
-        "Republica todo o inventário"
+        "`load`",
+        "Substitui a zona pelo conteúdo de um arquivo mestre"
       ],
       [
         "`sync`",
         "Publica a partir do servidor autoritativo atual"
       ],
       [
-        "`recover`",
-        "Prepara a substituição de chaves perdidas ou roubadas"
+        "`publish`",
+        "Reenvia a versão mais nova aos servidores que não a têm"
+      ],
+      [
+        "`renew`",
+        "Assina novamente a zona; `--every` repete a operação a cada tantas horas"
+      ],
+      [
+        "`rotate`, `retire`",
+        "Introduz nova chave e desativa a anterior"
+      ],
+      [
+        "`list`",
+        "Lista o conteúdo e o prazo da assinatura"
+      ],
+      [
+        "`show`",
+        "Exibe a chave e os servidores de uma zona, verificados a partir da raiz"
       ]
     ]
   },
@@ -1375,6 +1407,10 @@
         "Leitura privada com duas réplicas"
       ],
       [
+        "`--resolver`",
+        "Consulta os resolvedores públicos da rede e verifica as provas recebidas"
+      ],
+      [
         "`--fresh`",
         "Ignora o cache de respostas verificadas"
       ],
@@ -1416,6 +1452,10 @@
         "Igual a `--private`"
       ],
       [
+        "`ORDNS_RESOLVER`",
+        "Igual a `--resolver`"
+      ],
+      [
         "`ORDNS_INSECURE_LAB_PROOFS`",
         "Igual a `--insecure-lab-proofs`"
       ],
@@ -1437,7 +1477,15 @@
     ],
     "rows": [
       [
-        "Publicação, resolução, negação, remoção, revogação e transferência",
+        "Hierarquia: raiz, domínios de topo, domínios, subdomínios e resolvedores públicos",
+        "Implementado"
+      ],
+      [
+        "88 tipos de registro, curingas e arquivos mestres",
+        "Implementado"
+      ],
+      [
+        "Modo opaco: publicação, resolução, negação, remoção, revogação e transferência",
         "Implementado"
       ],
       [
@@ -1467,6 +1515,293 @@
       [
         "Sincronização a partir de servidor autoritativo",
         "Implementado"
+      ]
+    ]
+  },
+  "hierarquia": {
+    "caption": "Funções na hierarquia",
+    "columns": [
+      "Função",
+      "Assina",
+      "Servidores"
+    ],
+    "rows": [
+      [
+        "Raiz",
+        "Relação dos domínios de topo, com a chave e os servidores de cada um",
+        "Validadores a finalizam por consenso; réplicas a copiam"
+      ],
+      [
+        "Domínio de topo",
+        "Delegações aos titulares dos seus domínios",
+        "Os do domínio de topo"
+      ],
+      [
+        "Titular do domínio",
+        "Os próprios registros e as delegações de subdomínios",
+        "Os do titular ou de quem ele contratar"
+      ],
+      [
+        "Resolvedor público",
+        "Nada",
+        "Copia e entrega o que os demais assinaram, com as provas"
+      ]
+    ]
+  },
+  "delegacao": {
+    "caption": "Campos de uma delegação",
+    "columns": [
+      "Campo",
+      "Conteúdo"
+    ],
+    "rows": [
+      [
+        "`zone_id`",
+        "Identificador da zona, 32 octetos aleatórios"
+      ],
+      [
+        "`key`",
+        "Chave pública Ed25519 do titular"
+      ],
+      [
+        "`servers`",
+        "Endereço e resumo do certificado de cada servidor, até 32"
+      ],
+      [
+        "`naming`",
+        "Avaliadores da zona, com limiar e endereços; ausente quando os índices são diretos"
+      ],
+      [
+        "`ttl`",
+        "Prazo para procurar uma versão mais nova, 1 hora por padrão"
+      ]
+    ]
+  },
+  "compromissos-hierarquia": {
+    "caption": "Efeitos do comprometimento de cada parte",
+    "columns": [
+      "Parte comprometida",
+      "O atacante pode",
+      "O atacante não pode"
+    ],
+    "rows": [
+      [
+        "Servidores de uma zona",
+        "Recusar respostas; entregar versão anterior ainda válida a cliente que não conheça a mais nova; testar nomes, se não houver avaliadores",
+        "Alterar ou forjar registros"
+      ],
+      [
+        "Resolvedor público",
+        "Recusar respostas, atrasar versões e observar os nomes consultados",
+        "Alterar ou forjar registros"
+      ],
+      [
+        "Chave de um domínio",
+        "Publicar no domínio e delegar subdomínios, até a zona superior indicar outra chave",
+        "Alterar outras zonas"
+      ],
+      [
+        "Chave de um domínio de topo",
+        "Substituir as delegações dos seus domínios e assumi-los",
+        "Alterar outros domínios de topo"
+      ],
+      [
+        "Limiar da governança",
+        "Substituir a delegação de qualquer domínio de topo",
+        "Fazê-lo sem registro no estado público"
+      ],
+      [
+        "3 ou mais de 4 validadores",
+        "Omitir alterações da zona raiz ou apresentar estados antigos",
+        "Autorizar um domínio de topo sem as assinaturas da governança"
+      ]
+    ]
+  },
+  "hierarquia-tempos": {
+    "caption": "Operações da hierarquia (ms)",
+    "columns": [
+      "Operação",
+      "n",
+      "Mediana",
+      "p95"
+    ],
+    "rows": [
+      [
+        "Raiz autoriza um domínio de topo, até a finalidade",
+        "12",
+        "1352,2",
+        "2374,3"
+      ],
+      [
+        "Domínio de topo autoriza um domínio",
+        "40",
+        "123,9",
+        "124,6"
+      ],
+      [
+        "Titular publica a zona pela primeira vez",
+        "40",
+        "146,4",
+        "359,2"
+      ],
+      [
+        "Titular publica um registro",
+        "40",
+        "124,1",
+        "125,0"
+      ],
+      [
+        "Resolvedor em uso percebe a alteração",
+        "20",
+        "1390,3",
+        "1927,2"
+      ],
+      [
+        "Consulta, cliente iniciado sem estado",
+        "40",
+        "434,8",
+        "523,6"
+      ],
+      [
+        "Consulta, domínio inédito",
+        "39",
+        "45,7",
+        "47,0"
+      ],
+      [
+        "Consulta, outro nome de domínio conhecido",
+        "39",
+        "22,9",
+        "24,9"
+      ],
+      [
+        "Consulta repetida",
+        "39",
+        "menos de 0,1",
+        "menos de 0,1"
+      ],
+      [
+        "Sem raiz nem domínio de topo, primeira consulta após reiniciar",
+        "1",
+        "48,1",
+        "48,1"
+      ],
+      [
+        "Sem raiz nem domínio de topo, nome inédito de domínio conhecido",
+        "38",
+        "23,3",
+        "24,0"
+      ]
+    ]
+  },
+  "zonas-grandes": {
+    "caption": "Custo por tamanho da zona, sem rede",
+    "columns": [
+      "Nomes",
+      "Criar e assinar a zona (s)",
+      "Alterar um nome, titular (ms)",
+      "Conferir e gravar, servidor (ms)",
+      "Envio (octetos)"
+    ],
+    "rows": [
+      [
+        "1 mil",
+        "0,01",
+        "0,2",
+        "0,2",
+        "585"
+      ],
+      [
+        "10 mil",
+        "0,13",
+        "0,2",
+        "0,2",
+        "585"
+      ],
+      [
+        "100 mil",
+        "1,14",
+        "0,3",
+        "0,2",
+        "587"
+      ]
+    ]
+  },
+  "cmd-opaco": {
+    "caption": "Comandos `ordns opaque`",
+    "columns": [
+      "Comando",
+      "Efeito"
+    ],
+    "rows": [
+      [
+        "`init`",
+        "Gera as chaves e o pedido de credencial; `--recovery` gera também a chave de recuperação"
+      ],
+      [
+        "`install`",
+        "Instala a credencial recebida"
+      ],
+      [
+        "`set`",
+        "Publica todos os registros de um nome"
+      ],
+      [
+        "`delete`",
+        "Publica a remoção de um nome"
+      ],
+      [
+        "`list`",
+        "Lista o inventário local"
+      ],
+      [
+        "`renew`",
+        "Republica todo o inventário"
+      ],
+      [
+        "`recover`",
+        "Prepara a substituição de chaves perdidas ou roubadas"
+      ]
+    ]
+  },
+  "cmd-raiz": {
+    "caption": "Comandos `ordns root` e `ordns server`",
+    "columns": [
+      "Comando",
+      "Efeito"
+    ],
+    "rows": [
+      [
+        "`root show`",
+        "Lista os domínios de topo e seus servidores"
+      ],
+      [
+        "`root delegate`, `root remove`",
+        "Autoriza ou desautoriza um domínio de topo"
+      ],
+      [
+        "`root sign`",
+        "Acrescenta assinaturas a uma alteração da raiz"
+      ],
+      [
+        "`server admit`",
+        "Aceita uma zona, a partir do pedido do titular"
+      ],
+      [
+        "`server open`",
+        "Aceita qualquer zona delegada a partir da raiz"
+      ],
+      [
+        "`server follow`",
+        "Mantém cópia das zonas indicadas"
+      ],
+      [
+        "`server peer`",
+        "Troca versões diretamente com outro servidor das mesmas zonas"
+      ],
+      [
+        "`server share`",
+        "Instala uma parcela para avaliar nomes de uma zona"
       ]
     ]
   }

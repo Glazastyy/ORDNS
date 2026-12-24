@@ -1,12 +1,12 @@
 {
   "inicio": {
     "title": "ORDNS: Oblivious Replicated Domain Name System",
-    "description": "Sistema de nomes de domínio com registros cifrados, índices opacos e respostas verificáveis pelo cliente."
+    "description": "Sistema de nomes de domínio com delegação a partir da raiz, registros assinados e cifrados pelo titular e respostas verificáveis pelo cliente."
   },
   "por-que": {
     "slug": "por-que",
     "title": "Motivação",
-    "description": "Exposição das zonas aos operadores de DNS, limitações do hash de nomes e solução adotada."
+    "description": "Exposição das zonas aos operadores de DNS, dependência da raiz e solução adotada."
   },
   "para-que": {
     "slug": "para-que-serve",
@@ -16,7 +16,17 @@
   "como-funciona": {
     "slug": "como-funciona",
     "title": "Funcionamento",
-    "description": "Participantes e operações de emissão, publicação, resolução, negação e revogação."
+    "description": "Delegação, publicação, resolução, resolvedores públicos e indisponibilidade da raiz."
+  },
+  "hierarquia": {
+    "slug": "hierarquia",
+    "title": "Hierarquia",
+    "description": "Raiz, delegações, objetos, assinaturas, índices e troca de chave."
+  },
+  "modo-opaco": {
+    "slug": "modo-opaco",
+    "title": "Modo opaco",
+    "description": "Emissão, publicação, resolução, negação e revogação fora da hierarquia."
   },
   "comparacao": {
     "slug": "comparacao",
@@ -26,12 +36,12 @@
   "arquitetura": {
     "slug": "arquitetura",
     "title": "Arquitetura",
-    "description": "Planos, estado replicado, consenso, checkpoints, distribuição, manifesto e escala."
+    "description": "Hierarquia de zonas, estado replicado, consenso, distribuição, manifesto e escala."
   },
   "protocolo": {
     "slug": "protocolo",
     "title": "Protocolo",
-    "description": "Estruturas e operações da versão 0.1."
+    "description": "Estruturas e operações do modo opaco."
   },
   "criptografia": {
     "slug": "criptografia",
@@ -61,7 +71,7 @@
   "comecar": {
     "slug": "comecar",
     "title": "Instalação",
-    "description": "Compilação e execução de uma rede local completa."
+    "description": "Compilação, rede local e percurso da raiz a um subdomínio."
   },
   "adotar": {
     "slug": "adotar",
@@ -71,7 +81,7 @@
   "operar": {
     "slug": "operar",
     "title": "Operação de uma rede",
-    "description": "Cerimônia, fundação, governança, renovação de chaves e recuperação."
+    "description": "Fundação, domínios de topo, servidores de zonas, resolvedores públicos e governança."
   },
   "comandos": {
     "slug": "comandos",

@@ -1,60 +1,61 @@
-Visão geral das operações. As estruturas de dados e os cálculos estão em [Protocolo](page:protocolo).
+Operações da hierarquia, do pedido de delegação à consulta. As operações do outro modo estão em [Modo opaco](page:modo-opaco).
 
 # Participantes
 
-{table:papeis}
+{table:hierarquia}
 
-# Emissão da credencial
+Uma organização pode exercer mais de um papel. O titular pode contratar terceiros como servidores: eles recebem a zona cifrada e assinada, e não podem alterá-la.
 
-O titular gera um par de chaves de zona e envia a chave pública à autoridade de registro. A autoridade verifica a titularidade do domínio pelos procedimentos que já adota e devolve uma credencial assinada, que associa a chave ao ápice da zona por prazo determinado. A credencial fica em poder do titular e é publicada somente dentro do registro cifrado.
+# Delegação
+
+1. O titular de `glazastov.net` gera a chave da zona e um pedido assinado com ela, que relaciona os endereços e os certificados dos servidores.
+2. O titular de `net` confere o solicitante por seus próprios procedimentos e publica a delegação na zona `net`.
+3. A partir daí, o titular de `glazastov.net` publica sem participação de `net`.
+
+O mesmo procedimento se aplica entre `glazastov.net` e `loja.glazastov.net`, e entre a raiz e `net`. Na raiz, a alteração requer o limiar de assinaturas da governança e a finalização pelos validadores.
 
 # Publicação
 
-Para publicar `api.empresa.example` com o endereço `192.0.2.10`:
+1. O programa do titular cifra os registros do nome e atualiza a árvore de Merkle da zona.
+2. Assina a nova raiz da árvore, com número de versão e prazo de validade.
+3. Envia aos servidores da zona os objetos alterados e a assinatura.
+4. Cada servidor refaz a raiz, confere a assinatura e passa a atender a nova versão.
 
-1. O programa do titular envia o nome cegado aos avaliadores. Com quatro respostas válidas, calcula o índice e a chave de leitura do nome.
-2. Monta o registro, que inclui a credencial, assina-o, completa o tamanho até a classe seguinte (1024, 4096 ou 16384 octetos) e o cifra.
-3. Gera a prova de conhecimento zero.
-4. Envia aos validadores o objeto cifrado, com o índice, e a prova.
-5. Os validadores verificam a prova e o número de versão e incluem a alteração em uma altura. O checkpoint correspondente é assinado.
-6. As réplicas recebem a alteração, conferem-na e atualizam o estado.
-
-O publicador recebe um recibo quando a alteração é finalizada. Com checkpoints a cada 5 segundos, a mediana entre o envio e o recibo foi de 4,2 segundos, sem contar a geração da prova.
+A mudança de um nome transmite cerca de 600 octetos, inclusive em zona de 100 mil nomes.
 
 # Resolução
 
-1. O cliente obtém o índice e a chave de leitura junto aos avaliadores. O resultado é mantido em cache cifrado e reutilizado enquanto a chave global não mudar.
-2. Solicita a uma réplica o objeto armazenado no índice.
-3. Verifica as assinaturas e a idade do checkpoint, bem como o caminho de Merkle do objeto até a raiz assinada.
-4. Decifra o objeto e confere o nome, a assinatura do titular, a credencial, os prazos e a lista de revogações.
-5. Entrega os registros à aplicação.
+1. O cliente obtém a zona raiz e a verifica com as assinaturas dos validadores.
+2. Lê no servidor de `net` a delegação de `glazastov.net`, com a prova de que ela consta da versão assinada.
+3. Lê o nome nos servidores de `glazastov.net` e faz a mesma verificação.
+4. Decifra o objeto e entrega os registros à aplicação.
 
-Quando uma verificação falha, o cliente consulta outra réplica. Se nenhuma fornecer resposta válida, retorna erro. Para os escopos atendidos pelo ORDNS, o cliente não recorre ao DNS convencional.
+As delegações são guardadas, e as consultas seguintes ao domínio vão diretamente aos servidores dele. Entre os servidores de uma zona, o cliente dá preferência ao que respondeu mais rápido e recorre a outro após 300 ms sem resposta.
 
-# Negação de existência
+A inexistência de um nome é provada pela mesma árvore. CNAME e DNAME são seguidos entre zonas, e os curingas têm a semântica do DNS.
 
-O estado é uma árvore de Merkle esparsa em que cada índice possível tem posição fixa. A réplica prova a ausência de um objeto com o caminho até a posição vazia. A prova se refere somente ao índice solicitado e não identifica índices vizinhos, diferentemente do NSEC.
+# Resolvedores públicos
 
-# Revogação
+Um resolvedor público percorre a hierarquia por conta dos clientes, guarda cópias e devolve a resposta com as assinaturas e provas de cada nível. O cliente as verifica a partir da raiz, sem depender da integridade do operador. O operador conhece os nomes que lhe são consultados.
 
-A autoridade de registro publica o identificador de revogação da credencial. Os clientes mantêm a lista completa de identificadores revogados e rejeitam qualquer registro emitido sob credencial constante da lista. Os objetos da zona permanecem armazenados até expirar, sem que a rede saiba quais são.
+O resolvedor também pode manter cópias integrais de zonas escolhidas, atualizadas à medida que os titulares publicam.
 
-O titular solicita nova credencial com a chave de recuperação e publica novamente os registros.
+# Percepção de alterações
 
-# Informação disponível a cada participante
+A cada 2 segundos, os resolvedores perguntam aos servidores das zonas em uso se há versão nova. Uma requisição reúne até mil zonas. As respostas em cache que dependem de uma zona alterada são descartadas, ainda que o TTL não tenha vencido.
 
-{table:visao-simples}
+# Indisponibilidade da raiz e dos domínios de topo
 
-Com relay e gateway operados por entidades distintas, nenhum participante isolado associa o endereço do cliente ao índice consultado.
+O cliente grava em disco a zona raiz e as delegações verificadas. Se os servidores da raiz e do domínio de topo deixam de responder, ele prossegue com as chaves que conhece:
 
-# Comportamento em falhas
+- nomes ainda não consultados de um domínio conhecido são resolvidos nos servidores do domínio;
+- alterações publicadas pelo titular durante a interrupção são recebidas;
+- a condição se mantém depois de reiniciar o programa.
 
-- Avaliadores: a resolução de nomes novos requer quatro de sete. Abaixo disso, somente os nomes cujo índice está em cache são resolvidos.
-- Validadores: em um comitê de quatro, a falha de um é tolerada. A falha de dois interrompe a finalização de alterações e, decorridos 60 segundos, os clientes passam a rejeitar o estado por idade.
-- Réplicas: o cliente substitui a que falhar ou fornecer resposta inválida.
+Uma delegação conhecida deixa de valer quando é substituída por versão mais nova, assinada pela zona superior. O fim do prazo de assinatura da zona superior não a invalida.
 
-As consequências do comprometimento de cada parte estão em [Segurança](page:seguranca#consequencias-de-comprometimento).
+Um domínio ainda não consultado requer o domínio de topo ou um resolvedor público que tenha a delegação. Os registros da própria zona valem até o vencimento da assinatura, de 14 dias por padrão, que o titular renova periodicamente.
 
 # Integração com aplicações
 
-Aplicações usam DNS. O programa `ordns stub` atende consultas DNS na própria máquina, com verificação local. A ponte (`ordns bridge`) atende os resolvedores de uma rede; nesse caso a verificação é feita pela ponte, em cujo operador os usuários passam a confiar. Ver [Integração com DNS](page:adotar).
+O programa `ordns stub` atende consultas DNS na própria máquina, com verificação local. A ponte (`ordns bridge`) atende os resolvedores de uma rede; nesse caso a verificação é feita pela ponte, em cujo operador os usuários passam a confiar. Ver [Integração com DNS](page:adotar).

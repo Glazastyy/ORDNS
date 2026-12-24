@@ -35,7 +35,13 @@ That value is a secret key shared among independent evaluators and generated in 
 
 Testing a dictionary then requires, for each candidate, a network interaction with four operators, each with its own rate limit. Predictable names such as `www` remain subject to discovery by direct lookup. The protection covers enumeration of the catalogue from copies of the database.
 
+In the hierarchy, evaluators are optional and chosen by the holder. Without them, the server of the zone can test names against the copy it keeps.
+
 # Write authorization
+
+In zones of the hierarchy, the authorization is the signature of the holder, whose key appears in the delegation made by the parent zone. The server knows which zone a change belongs to.
+
+The rest of this section concerns the [opaque mode](page:modo-opaco).
 
 Validators do not know which name a change refers to and must nevertheless reject changes made by third parties. The publisher presents a zero-knowledge proof that it holds a credential issued by an authority admitted to the network, for a zone containing the name that corresponds to the index, and that the zone key authorized the change. Verification of the proof does not reveal the name, the zone, the holder or the authority.
 
@@ -43,11 +49,16 @@ Validators do not know which name a change refers to and must nevertheless rejec
 
 Namecoin, ENS and Handshake register names without a central authority. To do so they create their own name spaces and keep the registry in a public ledger. ORDNS uses consensus among known validators, keeps the current name space and the registration authorities, with their dispute and recovery procedures, and encrypts the contents. There is no currency and no fee per operation.
 
+# Dependence on the root
+
+In the DNS, a resolver with an expired cache depends on the root and the top-level domain to reach a domain. In ORDNS, a verified delegation is kept until a newer one replaces it, and the interruption of those servers does not prevent resolution of domains already known.
+
 # Costs
 
-- The first resolution of a name requires communication with four evaluators. In the emulated environment the median was 216 ms, against 175 ms for DNSSEC.
-- Generating the publication proof takes more than one hour on an ordinary processor.
-- The security of the catalogue depends on fewer than four evaluators being compromised in the same epoch, which requires a committee of independent organizations.
+- In the opaque mode, the first resolution of a name requires communication with four evaluators. In the emulated environment the median was 216 ms, against 175 ms for DNSSEC.
+- In the opaque mode, generating the publication proof takes more than one hour on an ordinary processor.
+- In the hierarchy, the server knows which zone the objects belong to, and hiding the names depends on evaluators.
+- The holder must renew the signature of the zone before it expires.
 - There are more components than in a DNS installation, with a corresponding increase in what can fail.
 
 The complete measurements are in [Performance](page:desempenho).

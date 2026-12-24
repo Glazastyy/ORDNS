@@ -1,4 +1,4 @@
-Procedimento para executar uma rede completa em um computador: 7 avaliadores, 4 validadores, 2 réplicas, um relay e um gateway, em um único processo.
+Procedimento para executar uma rede completa em um computador e percorrer a hierarquia da raiz a um subdomínio. A rede local reúne 7 avaliadores, 4 validadores, 2 réplicas, um relay, um gateway e o domínio de topo `example` com 2 servidores, em um único processo.
 
 # Requisitos
 
@@ -21,47 +21,75 @@ No diretório do código-fonte:
     ordns devnet run &
     ordns status
 
-O comando `status` exibe o checkpoint verificado e a altura de cada nó. A rede criada inclui uma autoridade de registro com competência sobre `example`.
+O comando `status` exibe o checkpoint verificado e a altura de cada nó.
 
-# Criação de uma zona
+# Criação de um domínio de topo
 
-    ordns zone init empresa.json empresa.example
-    ordns registrar issue empresa.json.request --out grant.json
-    ordns zone install empresa.json grant.json
+    ordns node-init zones tld.node --listen 127.0.0.1:7500 --directory devnet/directory.json
+    ordns zone init net.json net --server tld.node.public
+    ordns server admit tld.node net.json.request
+    ordns node tld.node &
+    ordns root delegate net.json.request
+    ordns zone publish net.json
 
-O primeiro comando gera as chaves e o pedido de credencial; o segundo é executado pela autoridade de registro; o terceiro instala a credencial recebida.
+O primeiro comando cria um servidor de zonas. O segundo gera a chave da zona `net` e o pedido de delegação, e o terceiro autoriza o servidor a recebê-la. O comando `root delegate` é executado pela governança da raiz.
 
-O arquivo `empresa.json` contém a chave da zona e deve ser mantido em sigilo. Se a variável `ORDNS_PASSPHRASE` estiver definida na criação, o arquivo é gravado cifrado.
+O arquivo `net.json` contém a chave da zona e deve ser mantido em sigilo. Se a variável `ORDNS_PASSPHRASE` estiver definida na criação, o arquivo é gravado cifrado.
+
+# Criação de um domínio
+
+    ordns node-init zones meu.node --listen 127.0.0.1:7501 --directory devnet/directory.json
+    ordns zone init glazastov.json glazastov.net --server meu.node.public
+    ordns server admit meu.node glazastov.json.request
+    ordns node meu.node &
+    ordns zone delegate net.json glazastov.json.request
+
+O último comando é executado pelo titular de `net`.
 
 # Publicação de registros
 
-    ordns zone set empresa.json api.empresa.example "A 300 192.0.2.10" "TXT 60 olá"
-    ordns zone set empresa.json www.empresa.example "CNAME 300 api.empresa.example"
-    ordns zone list empresa.json
+    ordns zone set glazastov.json www.glazastov.net "A 300 192.0.2.7" "HTTPS 300 1 . alpn=h2"
+    ordns zone load glazastov.json arquivo-mestre.txt
+    ordns zone list glazastov.json
 
-O comando `set` publica o conjunto completo de registros do nome e substitui o anterior.
+O comando `set` publica o conjunto completo de registros de um nome e substitui o anterior. O comando `load` substitui a zona inteira pelo conteúdo de um arquivo no formato da RFC 1035, usado pelo BIND.
+
+# Delegação de um subdomínio
+
+    ordns node-init zones loja.node --listen 127.0.0.1:7502 --directory devnet/directory.json
+    ordns zone init loja.json loja.glazastov.net --server loja.node.public
+    ordns server admit loja.node loja.json.request
+    ordns node loja.node &
+    ordns zone delegate glazastov.json loja.json.request
+    ordns zone set loja.json a.loja.glazastov.net "A 60 192.0.2.44"
 
 # Resolução de nomes
 
-    ordns resolve www.empresa.example A
-    ordns resolve nao-existe.empresa.example A
-    ordns resolve www.empresa.example A --oblivious --private
+    ordns resolve www.glazastov.net A
+    ordns resolve nao-existe.glazastov.net A
+    ordns resolve www.glazastov.net A --resolver
+    ordns resolve www.glazastov.net A --oblivious --private
+    ordns zone show loja.glazastov.net
 
-O primeiro comando segue o CNAME até o endereço. O segundo retorna ausência com prova. O terceiro usa o relay e a leitura homomórfica.
+O segundo comando retorna ausência com prova. O terceiro consulta um resolvedor público e verifica a cadeia recebida. O quarto usa o relay e a leitura homomórfica. O último exibe a chave e os servidores do titular, verificados a partir da raiz.
 
 # Resolvedor local
 
     ordns stub --listen 127.0.0.1:5353 &
-    dig @127.0.0.1 -p 5353 www.empresa.example
+    dig @127.0.0.1 -p 5353 www.glazastov.net
 
 O `stub` atende DNS convencional e verifica as respostas localmente.
 
-# Revogação de uma zona
+# Uso do modo opaco
 
-    ordns registrar revoke empresa.example
-    ordns resolve www.empresa.example A --fresh
+A rede local inclui o escopo `opaque` e uma autoridade de registro com competência sobre ele.
 
-A resolução passa a retornar `REVOKED`.
+    ordns opaque init empresa.json empresa.opaque
+    ordns registrar issue empresa.json.request --out grant.json
+    ordns opaque install empresa.json grant.json
+    ordns opaque set empresa.json api.empresa.opaque "A 300 192.0.2.10"
+    ordns resolve api.empresa.opaque A
+    ordns registrar revoke empresa.opaque
 
 # Teste de integração com servidores DNS
 
@@ -69,11 +97,11 @@ Requer BIND e `dig`. Outros servidores são incluídos no teste quando instalado
 
     scripts/existing-dns.sh target/release/ordns /tmp/ordns-teste
 
-O script publica uma zona a partir do BIND, inicia a ponte e configura cada servidor com a saída de `ordns connect`. Em seguida altera a zona, confere a propagação e interrompe a ponte para verificar que nenhum servidor recorre ao DNS convencional. A última linha exibe `PASSED` e a relação dos servidores testados.
+O script publica uma zona a partir do BIND, inicia a ponte e configura cada servidor com a saída de `ordns connect`. Em seguida altera a zona, confere a propagação, desliga a raiz e o domínio de topo, confere que nomes novos e alterados são resolvidos e interrompe a ponte para verificar que nenhum servidor recorre ao DNS convencional. A última linha exibe `PASSED` e a relação dos servidores testados.
 
 # Geração de provas reais
 
-Todos os nós verificam provas reais. A geração requer compilação específica:
+Somente o modo opaco requer provas. Todos os nós as verificam; a geração requer compilação específica:
 
     cargo build --release -p ordns-node --features prove
 

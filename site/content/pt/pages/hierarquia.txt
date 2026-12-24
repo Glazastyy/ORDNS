@@ -1,0 +1,59 @@
+Estruturas da hierarquia de zonas. As operações correspondentes estão em [Funcionamento](page:como-funciona).
+
+# Zona
+
+Cada zona é um mapa autenticado próprio, com um objeto por nome, assinado por inteiro pela chave do titular. A zona é identificada por um valor de 256 bits sorteado na criação, que não muda com a troca de chave.
+
+# Raiz
+
+A zona raiz contém somente a relação dos domínios de topo e as respectivas delegações. É parte do estado finalizado pelos validadores, e o resumo dela consta de cada checkpoint. Sua alteração é assinada pelo limiar da governança e numerada em sequência.
+
+# Delegação
+
+{table:delegacao}
+
+A delegação é um objeto da zona superior. O nome delegado pode ter ali, além dela, registros NS e DS para uso do DNS convencional.
+
+O pedido de delegação é assinado com a chave do solicitante, o que demonstra a posse da chave.
+
+# Objeto
+
+O objeto reúne os conjuntos de registros de um nome, cifrados com AES-256-GCM-SIV. O conteúdo é preenchido até a potência de dois seguinte, com mínimo de 256 octetos e máximo de 1 MiB.
+
+São públicos o índice do nome, o texto cifrado e, em uma delegação, o identificador da zona delegada. Este permite que os servidores verifiquem uma cadeia de delegações sem conhecer os nomes.
+
+# Assinatura da zona
+
+A assinatura Ed25519 do titular cobre o identificador da rede e o da zona, a chave, o número de versão, a raiz da árvore, o número de objetos, a regra de cálculo dos índices, a emissão e o vencimento. O cliente rejeita versão anterior à última observada e assinatura vencida.
+
+# Índices
+
+Há duas formas de converter um nome em índice e em chave de leitura, escolhidas pelo titular na criação da zona:
+
+- direta: por hash do nome com o identificador da zona. Quem conhece a delegação, inclusive o servidor, pode testar nomes contra a zona armazenada;
+- com avaliadores: por função pseudoaleatória oblíqua com limiar, cuja chave é repartida entre avaliadores indicados pelo titular. O teste de nomes requer a participação deles.
+
+A forma direta é o padrão. Com avaliadores, a primeira consulta a cada nome requer uma ida e volta adicional.
+
+# Admissão nos servidores
+
+Um servidor aceita uma zona por acordo com o titular (`ordns server admit`) ou, em modo aberto, mediante a cadeia de assinaturas que liga a zona à raiz. Os servidores de uma mesma zona trocam versões entre si, e um servidor que ficou fora de operação recebe as alterações que perdeu.
+
+# Troca de chave
+
+1. O titular gera a nova chave com `ordns zone rotate`. As duas chaves permanecem em uso.
+2. Envia novo pedido à zona superior, que atualiza a delegação.
+3. Decorrido o prazo de cache da delegação anterior, de 1 hora por padrão, desativa a chave antiga com `ordns zone retire`.
+
+Em caso de perda da chave, a zona superior autoriza uma chave nova do mesmo modo que a primeira.
+
+# Tipos de registro
+
+São reconhecidos 88 tipos, entre os quais A, AAAA, NS, CNAME, DNAME, SOA, PTR, MX, TXT, SRV, NAPTR, CAA, TLSA, SSHFP, SVCB, HTTPS, URI, LOC, CERT, DS, DNSKEY, RRSIG, NSEC e NSEC3. Os demais usam a notação genérica da RFC 3597. O formato de entrada é o dos arquivos mestres da RFC 1035.
+
+# Limitações
+
+- As zonas abaixo da raiz não passam por consenso. Um titular pode assinar duas versões e apresentá-las a públicos diferentes sem que o cliente perceba.
+- Os servidores conhecem a zona a que pertence cada objeto, o número de objetos e o momento das alterações.
+- A retirada de uma delegação só alcança os clientes que conseguem consultar a zona superior ou um resolvedor atualizado.
+- O titular da zona superior pode substituir a delegação e assumir o domínio, como no DNS.

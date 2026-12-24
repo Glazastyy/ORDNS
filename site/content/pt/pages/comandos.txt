@@ -8,6 +8,14 @@ Referência do programa `ordns`. A opção `--help` exibe a sintaxe completa de 
 
 {table:cmd-zona}
 
+# Raiz e servidores de zonas
+
+{table:cmd-raiz}
+
+# Modo opaco
+
+{table:cmd-opaco}
+
 # Nós e redes
 
 {table:cmd-operar}
@@ -32,10 +40,13 @@ Aplicáveis aos comandos que se comunicam com a rede.
 
 # Formato dos registros
 
-Em `ordns zone set`, cada registro é informado como tipo, TTL e valor:
+Em `ordns zone set`, cada registro é informado como tipo, TTL e valor, este no formato da RFC 1035, com nomes completos:
 
     "A 300 192.0.2.10"
     "AAAA 300 2001:db8::10"
-    "CNAME 300 api.empresa.example"
-    "MX 3600 10 correio.empresa.example"
-    "TXT 60 qualquer texto"
+    "CNAME 300 api.empresa.example."
+    "MX 3600 10 correio.empresa.example."
+    "SRV 300 10 5 5060 sip.empresa.example."
+    "CAA 3600 0 issue \"ca.example\""
+    "TXT 60 \"qualquer texto\""
+    "TYPE65280 300 \\# 4 0a000001"

@@ -9,11 +9,11 @@ A integração com servidores DNS existentes tem dois componentes independentes:
         ▼                                                │
     ordns zone sync  ───▶  rede ORDNS  ───▶  ordns bridge
 
-São encaminhados ao ORDNS os escopos declarados migrados no manifesto da rede. Os demais nomes seguem o caminho de resolução já configurado.
+São encaminhados ao ORDNS os domínios de topo da zona raiz e os escopos opacos declarados no manifesto, chamados aqui de escopos migrados. Os demais nomes seguem o caminho de resolução já configurado.
 
 # Ponte
 
-A ponte mantém uma réplica verificada do estado, estabelece somente conexões de saída com a rede ORDNS e atende consultas DNS.
+A ponte consulta os servidores de cada zona e verifica as assinaturas a partir da raiz. Do estado replicado mantém uma cópia integral. Estabelece somente conexões de saída com a rede ORDNS e atende consultas DNS.
 
     ordns bridge --listen 127.0.0.1:5300 --directory directory.json
 
@@ -25,9 +25,10 @@ O comando `connect` gera o trecho de configuração do resolvedor, a ser incluí
 
 # Comportamento da ponte
 
-- As respostas são verificadas contra o estado assinado da rede.
-- Respostas em cache são invalidadas quando o registro correspondente muda ou é revogado.
-- Sem estado recente, a ponte responde `SERVFAIL`.
+- As respostas são verificadas a partir da raiz.
+- Respostas em cache são descartadas em cerca de 2 segundos quando a zona muda. No modo opaco, o descarte é imediato e inclui as revogações.
+- Com a raiz e o domínio de topo fora de operação, os domínios já consultados continuam a ser atendidos, também depois de reiniciar a ponte.
+- Registros com assinatura vencida e escopos opacos sem estado recente recebem `SERVFAIL`.
 - Nomes de escopos migrados não são consultados no DNS convencional.
 
 O operador da ponte tem acesso às consultas. O tráfego entre a ponte e o resolvedor não é autenticado; ambos devem estar na mesma máquina ou em rede confiável. A escuta em endereço não local requer a opção `--public`. Os usuários finais confiam no resolvedor, como no DNS; a verificação de ponta a ponta requer o cliente ORDNS no equipamento do usuário.
@@ -61,11 +62,11 @@ Até obter a lista, o plugin responde `SERVFAIL` a todas as consultas, para evit
 
 O comando `zone sync` atua como servidor secundário: obtém a zona por transferência e publica as diferenças no ORDNS. A edição da zona continua no servidor atual.
 
-    ordns zone init empresa.json empresa.example
+    ordns zone init empresa.json empresa.example --server meu.node.public
     ordns zone sync empresa.json --from 192.0.2.53:53 --tsig chave.txt --dry-run
     ordns zone sync empresa.json --from 192.0.2.53:53 --tsig chave.txt --every 300 --notify 0.0.0.0:5353
 
-A credencial deve ser instalada após o primeiro comando, como descrito em [Instalação](page:comecar#criacao-de-uma-zona).
+Após o primeiro comando, o titular da zona superior deve autorizar o pedido, como descrito em [Instalação](page:comecar#criacao-de-um-dominio).
 
 Configuração correspondente no BIND:
 
@@ -81,7 +82,8 @@ O arquivo `chave.txt` contém `hmac-sha256:xfer:` seguido do mesmo segredo.
 
 # Restrições da sincronização
 
-- Registros fora do perfil 0.1, como SRV, CAA e curingas, são relacionados e interrompem a publicação, pois os nomes correspondentes passariam a ser negados. A opção `--partial` publica os demais.
+- Todos os tipos de registro e os curingas são publicados. Registros que não pertencem à zona, como os situados abaixo de uma delegação a terceiros, são relacionados e omitidos.
+- Delegações por NS são publicadas sem alteração. A verificação do subdomínio pelo ORDNS requer `ordns zone delegate`.
 - A redução do número de nomes em mais da metade interrompe a sincronização. A opção `--allow-shrink` a autoriza.
 - Sem TSIG, quem controla o caminho de rede até o servidor pode alterar a zona publicada.
 - A manutenção da zona no DNS público expõe o catálogo.
@@ -97,6 +99,6 @@ Nesse arranjo a ponte exerce o papel de servidor autoritativo, em que o usuário
 # Procedimento recomendado de avaliação
 
 1. Executar a rede local e o teste de integração em máquina de teste.
-2. Sincronizar uma zona não crítica com `--dry-run` e examinar os registros incompatíveis.
+2. Sincronizar uma zona não crítica com `--dry-run` e examinar os registros omitidos.
 3. Ligar a ponte a um resolvedor de teste.
 4. Interromper a ponte e observar o comportamento dos clientes.

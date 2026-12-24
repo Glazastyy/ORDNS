@@ -8,11 +8,13 @@ The value "partial" indicates protection that depends on configuration or is lim
 
 Authenticates records by signatures verified from the root. It is standardized and widely implemented. The contents remain in the clear for the server operator.
 
-For denial of existence, NSEC identifies the neighbouring names and permits walking the zone; NSEC3 replaces names with hashes subject to dictionary attack. Signing denials online prevents enumeration, at the cost of keeping a signing key on every exposed server. In ORDNS a denial is proven against the signed state and requires no key at the replica.
+For denial of existence, NSEC identifies the neighbouring names and permits walking the zone; NSEC3 replaces names with hashes subject to dictionary attack. Signing denials online prevents enumeration, at the cost of keeping a signing key on every exposed server. In ORDNS a denial is proven against the signed version of the zone and requires no key at the server.
+
+The two hierarchies of trust are similar: the parent zone authenticates the key of the child. In ORDNS the delegation also names the servers with their certificates, the zone is signed as a whole in a single operation, and known delegations remain usable when the parent zone stops answering.
 
 # NSEC5
 
-A proposal by Goldberg et al. (NDSS 2015) that uses a verifiable pseudorandom function to prevent enumeration. The authors prove that, under integrity requirements against dishonest servers, the server needs a secret key in order to answer. In NSEC5 this key is held by every server of the zone, which still has access to the contents. In ORDNS there is one key for all zones, shared among the evaluators.
+A proposal by Goldberg et al. (NDSS 2015) that uses a verifiable pseudorandom function to prevent enumeration. The authors prove that, under integrity requirements against dishonest servers, the server needs a secret key in order to answer. In NSEC5 this key is held by every server of the zone, which still has access to the contents. In ORDNS the key is shared among evaluators: a single one for all zones in the opaque mode, and one specific to each zone that adopts them in the hierarchy.
 
 # DoT, DoH and DoQ
 
@@ -30,7 +32,7 @@ Defined in RFC 9156, it reduces the information sent to root and top-level domai
 
 GNS (RFC 9498) is the specified system with the closest objective. Records are encrypted and kept in a distributed hash table, and a lookup does not reveal the name to the storage nodes.
 
-A GNS zone is identified by a public key, and resolution starts from roots defined locally by the user, who may adopt a configuration shipped with the program. ORDNS uses the existing hierarchy. Whoever knows the public key of a GNS zone can test names against the blocks available to them; in ORDNS the test requires the evaluators. ORDNS replicas hold the full state and prove absence, a function the distributed table does not provide.
+A GNS zone is identified by a public key, and resolution starts from roots defined locally by the user, who may adopt a configuration shipped with the program. ORDNS uses the existing hierarchy. Whoever knows the public key of a GNS zone can test names against the blocks available to them; in ORDNS, with evaluators, the test requires their participation. ORDNS servers prove absence, a function the distributed table does not provide.
 
 GNS dispenses with committees, zero-knowledge proofs and registration authorities, with a far lower publication cost.
 
@@ -53,7 +55,7 @@ Keeping separate internal and external zones serves names used only within the o
 # Disadvantages of ORDNS
 
 - It has no production use, in contrast with every other system mentioned except NSEC5.
-- The first resolution of a name is slower than in the DNS.
-- Publication requires a zero-knowledge proof, which is expensive to generate.
-- Only five record types are accepted.
-- Operation involves evaluators, validators, replicas and governance, in addition to optional relays.
+- In the default configuration of the hierarchy, the server of a zone can test likely names.
+- In the opaque mode, the first resolution of a name is slower than in the DNS, and publication requires a zero-knowledge proof, which is expensive to generate.
+- Zone signatures must be renewed periodically.
+- Operating the root involves validators, replicas and governance. The opaque mode adds evaluators and registration authorities.

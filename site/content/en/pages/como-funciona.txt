@@ -1,60 +1,61 @@
-Overview of the operations. Data structures and computations are given in [Protocol](page:protocolo).
+Operations of the hierarchy, from the delegation request to the lookup. Those of the other mode are in [Opaque mode](page:modo-opaco).
 
 # Participants
 
-{table:papeis}
+{table:hierarquia}
 
-# Credential issuance
+An organization may perform more than one role. The holder can hire third parties as servers: they receive the zone encrypted and signed, and cannot change it.
 
-The holder generates a zone key pair and sends the public key to the registration authority. The authority checks ownership of the domain by its existing procedures and returns a signed credential, which binds the key to the zone apex for a fixed period. The credential remains with the holder and is published only inside the encrypted record.
+# Delegation
+
+1. The holder of `glazastov.net` generates the zone key and a request signed with it, which lists the addresses and certificates of the servers.
+2. The holder of `net` checks the applicant by its own procedures and publishes the delegation in the `net` zone.
+3. From then on, the holder of `glazastov.net` publishes without the participation of `net`.
+
+The same procedure applies between `glazastov.net` and `shop.glazastov.net`, and between the root and `net`. At the root, the change requires the governance threshold of signatures and finalization by the validators.
 
 # Publication
 
-To publish `api.company.example` with the address `192.0.2.10`:
+1. The holder's program encrypts the records of the name and updates the Merkle tree of the zone.
+2. It signs the new root of the tree, with a version number and an expiry time.
+3. It sends the changed objects and the signature to the servers of the zone.
+4. Each server recomputes the root, checks the signature and starts serving the new version.
 
-1. The holder's program sends the blinded name to the evaluators. With four valid responses, it computes the index and the read key of the name.
-2. It assembles the record, which includes the credential, signs it, pads it to the next size class (1024, 4096 or 16384 octets) and encrypts it.
-3. It generates the zero-knowledge proof.
-4. It sends the encrypted object, with its index, and the proof to the validators.
-5. The validators verify the proof and the version number and include the change in a height. The corresponding checkpoint is signed.
-6. The replicas receive the change, check it and update their state.
-
-The publisher receives a receipt when the change is final. With checkpoints every 5 seconds, the median time from submission to receipt was 4.2 seconds, excluding proof generation.
+Changing one name transmits about 600 octets, including in a zone of 100 thousand names.
 
 # Resolution
 
-1. The client obtains the index and the read key from the evaluators. The result is kept in an encrypted cache and reused for as long as the global key does not change.
-2. It requests the object stored at the index from a replica.
-3. It verifies the signatures and age of the checkpoint, and the Merkle path from the object to the signed root.
-4. It decrypts the object and checks the name, the holder's signature, the credential, the expiry times and the revocation list.
-5. It returns the records to the application.
+1. The client obtains the root zone and verifies it with the validators' signatures.
+2. It reads the delegation of `glazastov.net` from a server of `net`, with the proof that it belongs to the signed version.
+3. It reads the name from the servers of `glazastov.net` and performs the same check.
+4. It decrypts the object and returns the records to the application.
 
-When a check fails, the client queries another replica. If none supplies a valid answer, it returns an error. For scopes served by ORDNS, the client does not fall back to the conventional DNS.
+Delegations are kept, and later lookups in the domain go directly to its servers. Among the servers of a zone, the client prefers the one that has answered fastest and turns to another after 300 ms without an answer.
 
-# Denial of existence
+The nonexistence of a name is proven by the same tree. CNAME and DNAME are followed across zones, and wildcards have the semantics of the DNS.
 
-The state is a sparse Merkle tree in which every possible index has a fixed position. The replica proves the absence of an object with the path to the empty position. The proof concerns the requested index alone and does not identify neighbouring indices, unlike NSEC.
+# Public resolvers
 
-# Revocation
+A public resolver follows the hierarchy on behalf of clients, keeps copies and returns the answer with the signatures and proofs of each level. The client verifies them from the root, without depending on the integrity of the operator. The operator knows the names it is asked for.
 
-The registration authority publishes the revocation identifier of the credential. Clients keep the complete list of revoked identifiers and reject any record issued under a credential on the list. The objects of the zone remain stored until they expire, and the network does not know which they are.
+The resolver can also keep full copies of selected zones, updated as their holders publish.
 
-The holder requests a new credential with the recovery key and publishes the records again.
+# Noticing changes
 
-# Information available to each participant
+Every 2 seconds, resolvers ask the servers of the zones in use whether there is a new version. One request covers up to one thousand zones. Cached answers that depend on a changed zone are discarded, even if the TTL has not expired.
 
-{table:visao-simples}
+# Unavailability of the root and top-level domains
 
-With a relay and a gateway operated by distinct entities, no single participant associates the client's address with the requested index.
+The client writes the root zone and the verified delegations to disk. If the servers of the root and of the top-level domain stop answering, it proceeds with the keys it knows:
 
-# Behaviour under failure
+- names of a known domain that have never been looked up are resolved at the servers of the domain;
+- changes published by the holder during the interruption are received;
+- this remains so after the program is restarted.
 
-- Evaluators: resolving new names requires four of seven. Below that, only names whose index is cached are resolved.
-- Validators: in a committee of four, the failure of one is tolerated. The failure of two stops the finalization of changes and, after 60 seconds, clients reject the state because of its age.
-- Replicas: the client replaces a replica that fails or supplies an invalid answer.
+A known delegation ceases to apply when it is replaced by a newer version signed by the parent zone. Expiry of the parent zone's signature does not invalidate it.
 
-The consequences of compromising each part are given in [Security](page:seguranca#consequences-of-compromise).
+A domain never looked up requires the top-level domain or a public resolver that has the delegation. The records of the zone itself are valid until its signature expires, after 14 days by default, and the holder renews it periodically.
 
 # Integration with applications
 
-Applications use DNS. The `ordns stub` program answers DNS queries on the local machine, with local verification. The bridge (`ordns bridge`) serves the resolvers of a network; in that case verification is done by the bridge, whose operator the users must trust. See [DNS integration](page:adotar).
+The `ordns stub` program answers DNS queries on the local machine, with local verification. The bridge (`ordns bridge`) serves the resolvers of a network; in that case verification is done by the bridge, whose operator the users must trust. See [DNS integration](page:adotar).

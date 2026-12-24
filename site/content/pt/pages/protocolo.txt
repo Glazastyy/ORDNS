@@ -1,10 +1,10 @@
-Estruturas e operações da versão 0.1. Os rótulos internos usam o prefixo `ORNS/`, sigla adotada na especificação original.
+Estruturas e operações do [modo opaco](page:modo-opaco), segundo a versão 0.1 da especificação. As das zonas delegadas estão em [Hierarquia](page:hierarquia). Os rótulos internos usam o prefixo `ORNS/`, sigla adotada na especificação original.
 
 # Nomes
 
 O nome é normalizado segundo a IDNA 2008, convertido para minúsculas ASCII e representado sem o ponto final. A forma binária é a do DNS: rótulos de 1 a 63 octetos precedidos do comprimento, com total máximo de 255 octetos. A comparação de escopos é feita por rótulos inteiros, de modo que `outraempresa.example` não pertence a `empresa.example`.
 
-O perfil 0.1 aceita somente nomes de host. Rótulos com sublinhado dependem de extensão futura.
+O modo opaco aceita somente nomes de host. O programa de prova não reconhece rótulos com sublinhado, que são aceitos na hierarquia.
 
 Um objeto reúne todos os conjuntos de registros de um nome. A réplica não identifica os tipos existentes nem a proximidade entre nomes da mesma zona.
 
@@ -124,4 +124,4 @@ A substituição da chave global altera todos os índices. Cada titular precisa 
 
 # Escopos migrados
 
-O manifesto relaciona os espaços de nomes atendidos exclusivamente pelo ORDNS. Para esses escopos o cliente não consulta o DNS convencional, inclusive em caso de falha, o que impede ataques de rebaixamento. Os demais nomes são resolvidos pelo DNS.
+O manifesto relaciona os espaços de nomes atendidos exclusivamente pelo ORDNS. A lista de domínios de topo da zona raiz tem o mesmo efeito. Para esses nomes o cliente não consulta o DNS convencional, inclusive em caso de falha, o que impede ataques de rebaixamento. Os demais nomes são resolvidos pelo DNS.

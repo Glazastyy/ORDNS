@@ -35,7 +35,13 @@ Esse valor é uma chave secreta repartida entre avaliadores independentes, gerad
 
 O teste de um dicionário passa então a exigir uma interação de rede por candidato com quatro operadores, cada um com seu limite de taxa. Nomes previsíveis, como `www`, continuam sujeitos a descoberta por consulta direta. A proteção alcança a enumeração do catálogo a partir de cópias do banco.
 
+Na hierarquia, os avaliadores são opcionais e escolhidos pelo titular. Sem eles, o servidor da zona pode testar nomes contra a cópia que guarda.
+
 # Autorização de escrita
+
+Nas zonas da hierarquia, a autorização é a assinatura do titular, cuja chave consta da delegação feita pela zona superior. O servidor sabe a que zona pertence a alteração.
+
+O restante da seção se refere ao [modo opaco](page:modo-opaco).
 
 Os validadores desconhecem o nome a que se refere uma alteração e precisam, ainda assim, rejeitar alterações feitas por terceiros. O publicador apresenta uma prova de conhecimento zero de que possui credencial emitida por autoridade admitida na rede, para uma zona que contém o nome correspondente ao índice, e de que a chave da zona autorizou a alteração. A verificação da prova não revela o nome, a zona, o titular ou a autoridade.
 
@@ -43,11 +49,16 @@ Os validadores desconhecem o nome a que se refere uma alteração e precisam, ai
 
 Namecoin, ENS e Handshake registram nomes sem autoridade central. Para isso criam espaços de nomes próprios e mantêm o registro em um livro público. O ORDNS usa consenso entre validadores conhecidos, mantém o espaço de nomes atual e as autoridades de registro, com os respectivos procedimentos de disputa e recuperação, e cifra o conteúdo. Não há moeda nem taxa por operação.
 
+# Dependência da raiz
+
+No DNS, um resolvedor com cache vencido depende da raiz e do domínio de topo para chegar a um domínio. No ORDNS, a delegação verificada é mantida até que outra mais nova a substitua, e a interrupção desses servidores não impede a resolução dos domínios já conhecidos.
+
 # Custos
 
-- A primeira resolução de um nome requer comunicação com quatro avaliadores. No ambiente emulado, a mediana foi de 216 ms, ante 175 ms do DNSSEC.
-- A geração da prova de publicação leva mais de uma hora em processador comum.
-- A segurança do catálogo depende de que menos de quatro avaliadores sejam comprometidos na mesma época, o que requer um comitê de organizações independentes.
+- No modo opaco, a primeira resolução de um nome requer comunicação com quatro avaliadores. No ambiente emulado, a mediana foi de 216 ms, ante 175 ms do DNSSEC.
+- No modo opaco, a geração da prova de publicação leva mais de uma hora em processador comum.
+- Na hierarquia, o servidor conhece a zona a que pertencem os objetos, e a ocultação dos nomes depende de avaliadores.
+- O titular precisa renovar a assinatura da zona antes do vencimento.
 - O número de componentes é maior que o de uma instalação DNS, com o aumento correspondente da superfície de falhas.
 
 As medições completas estão em [Desempenho](page:desempenho).

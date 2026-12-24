@@ -1,10 +1,10 @@
-Structures and operations of version 0.1. Internal labels use the prefix `ORNS/`, the acronym adopted in the original specification.
+Structures and operations of the [opaque mode](page:modo-opaco), according to version 0.1 of the specification. Those of delegated zones are in [Hierarchy](page:hierarquia). Internal labels use the prefix `ORNS/`, the acronym adopted in the original specification.
 
 # Names
 
 A name is normalized according to IDNA 2008, converted to lowercase ASCII and represented without the trailing dot. The binary form is that of the DNS: labels of 1 to 63 octets preceded by their length, up to a total of 255 octets. Scopes are compared by whole labels, so `othercompany.example` does not belong to `company.example`.
 
-Profile 0.1 accepts host names only. Labels with underscores depend on a future extension.
+The opaque mode accepts host names only. The proof program does not recognize labels with underscores, which are accepted in the hierarchy.
 
 An object contains all the record sets of one name. The replica identifies neither the existing types nor the proximity between names of the same zone.
 
@@ -124,4 +124,4 @@ Replacing the global key changes every index. Each holder must republish its inv
 
 # Migrated scopes
 
-The manifest lists the name spaces served exclusively by ORDNS. For these scopes the client does not query the conventional DNS, even on failure, which prevents downgrade attacks. Other names are resolved by the DNS.
+The manifest lists the name spaces served exclusively by ORDNS. The list of top-level domains in the root zone has the same effect. For these names the client does not query the conventional DNS, even on failure, which prevents downgrade attacks. Other names are resolved by the DNS.

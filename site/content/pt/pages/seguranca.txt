@@ -15,14 +15,22 @@ Estão fora do modelo a observação de toda a rede, as decisões da autoridade 
 
 # Propriedades pretendidas
 
-- Confidencialidade do catálogo: o detentor da base não testa nomes sem a participação dos avaliadores.
-- Não associação: os dados publicados não relacionam objetos da mesma zona. A correlação por horário é tratada em [Privacidade](page:privacidade#publicacao).
-- Autorização: a alteração de um nome requer credencial válida que o inclua.
+- Autoridade delegada: somente a chave indicada pela zona superior altera uma zona, e servidores e resolvedores não produzem resposta aceita sem a assinatura dela.
+- Continuidade: a interrupção da raiz e dos domínios de topo não invalida as delegações já verificadas.
+- Confidencialidade do catálogo, no modo opaco ou em zona com avaliadores: o detentor da base não testa nomes sem a participação dos avaliadores.
+- Não associação, no modo opaco: os dados publicados não relacionam objetos da mesma zona. A correlação por horário é tratada em [Privacidade](page:privacidade#publicacao-no-modo-opaco).
+- Autorização, no modo opaco: a alteração de um nome requer credencial válida que o inclua.
 - Integridade: réplicas não alteram registros nem negam falsamente sua existência.
-- Atualidade: o cliente rejeita estado com mais de 60 segundos ou anterior ao último observado.
+- Atualidade: o cliente rejeita versão de zona vencida ou anterior à última observada e, no modo opaco, estado com mais de 60 segundos.
 - Disponibilidade: o serviço continua com a falha de parte dos operadores, nos limites de cada comitê.
 
 # Consequências de comprometimento
+
+## Hierarquia
+
+{table:compromissos-hierarquia}
+
+## Modo opaco
 
 {table:compromissos}
 
@@ -42,6 +50,14 @@ Cada linha corresponde a testes automáticos executados a cada alteração do c�
 
 # Limitações conhecidas
 
+## Versões divergentes de uma zona
+
+As zonas abaixo da raiz não passam por consenso. O titular, ou quem obtiver a chave dele, pode assinar versões diferentes com o mesmo número e apresentá-las a públicos distintos. O cliente detecta retrocesso e vencimento, e não detecta essa divergência.
+
+## Retirada de delegação durante interrupção
+
+Um cliente que perdeu contato com a zona superior continua a aceitar a delegação que conhece. Se ela tiver sido retirada ou substituída nesse período, a mudança só o alcança quando o contato for restabelecido. O mesmo se aplica à chave antiga comprometida, que o cliente aceita até obter a nova delegação.
+
 ## Concorrência entre provas e revogações
 
 Uma prova é ancorada em estado recente e perde a validade se a lista de revogações for alterada antes de sua inclusão. Com provas de mais de uma hora e várias revogações por dia na rede, o publicador pode ter de refazê-las sucessivas vezes. O problema se agrava com o tamanho da rede. Sua correção requer alteração da relação provada.
@@ -60,7 +76,7 @@ Uma réplica pode recusar índices específicos. Se todas as réplicas acessíve
 
 ## Cliente isolado
 
-Um cliente sem estado anterior, com acesso apenas a nós do atacante, pode receber estado com até 60 segundos de atraso, ou mais, se o atacante controlar também o relógio do cliente.
+Um cliente sem estado anterior, com acesso apenas a nós do atacante, pode receber versão antiga de uma zona, enquanto a assinatura não vencer, e estado opaco com até 60 segundos de atraso, ou mais, se o atacante controlar também o relógio do cliente.
 
 ## Distribuição do arquivo da rede
 

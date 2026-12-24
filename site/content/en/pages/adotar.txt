@@ -9,11 +9,11 @@ Integration with existing DNS servers has two independent components: the bridge
         ▼                                                │
     ordns zone sync  ───▶  ORDNS network  ───▶  ordns bridge
 
-Scopes declared as migrated in the network manifest are forwarded to ORDNS. Other names follow the resolution path already configured.
+The top-level domains of the root zone and the opaque scopes declared in the manifest, referred to here as migrated scopes, are forwarded to ORDNS. Other names follow the resolution path already configured.
 
 # Bridge
 
-The bridge keeps a verified replica of the state, makes only outgoing connections to the ORDNS network and answers DNS queries.
+The bridge queries the servers of each zone and verifies the signatures from the root. It keeps a full copy of the replicated state. It makes only outgoing connections to the ORDNS network and answers DNS queries.
 
     ordns bridge --listen 127.0.0.1:5300 --directory directory.json
 
@@ -25,9 +25,10 @@ The `connect` command generates the resolver's configuration fragment, to be inc
 
 # Bridge behaviour
 
-- Answers are verified against the signed state of the network.
-- Cached answers are invalidated when the corresponding record changes or is revoked.
-- Without a recent state, the bridge answers `SERVFAIL`.
+- Answers are verified from the root.
+- Cached answers are discarded within about 2 seconds of a change to the zone. In the opaque mode they are discarded at once, including on revocation.
+- With the root and the top-level domain out of operation, domains already looked up continue to be served, also after the bridge is restarted.
+- Records with an expired signature, and opaque scopes without a recent state, receive `SERVFAIL`.
 - Names in migrated scopes are not looked up in the conventional DNS.
 
 The operator of the bridge has access to the queries. Traffic between the bridge and the resolver is not authenticated; both must be on the same machine or on a trusted network. Listening on a non-local address requires the `--public` option. End users trust the resolver, as in the DNS; end-to-end verification requires the ORDNS client on the user's machine.
@@ -61,11 +62,11 @@ Until it has obtained the list, the plugin answers `SERVFAIL` to all queries, to
 
 The `zone sync` command takes the place of a secondary server: it obtains the zone by transfer and publishes the differences in ORDNS. The zone is still edited on the current server.
 
-    ordns zone init company.json company.example
+    ordns zone init company.json company.example --server my.node.public
     ordns zone sync company.json --from 192.0.2.53:53 --tsig key.txt --dry-run
     ordns zone sync company.json --from 192.0.2.53:53 --tsig key.txt --every 300 --notify 0.0.0.0:5353
 
-The credential must be installed after the first command, as described in [Installation](page:comecar#creating-a-zone).
+After the first command, the holder of the parent zone must authorize the request, as described in [Installation](page:comecar#creating-a-domain).
 
 Corresponding BIND configuration:
 
@@ -81,7 +82,8 @@ The file `key.txt` contains `hmac-sha256:xfer:` followed by the same secret.
 
 # Synchronization restrictions
 
-- Records outside profile 0.1, such as SRV, CAA and wildcards, are listed and stop the publication, since the corresponding names would come to be denied. The `--partial` option publishes the others.
+- All record types and wildcards are published. Records that do not belong to the zone, such as those below a delegation to a third party, are listed and omitted.
+- NS delegations are published unchanged. Verification of the subdomain by ORDNS requires `ordns zone delegate`.
 - A reduction of the number of names by more than half stops the synchronization. The `--allow-shrink` option authorizes it.
 - Without TSIG, whoever controls the network path to the server can alter the published zone.
 - Keeping the zone in the public DNS exposes the catalogue.
@@ -97,6 +99,6 @@ In this arrangement the bridge is an authoritative server, which the user must t
 # Recommended evaluation procedure
 
 1. Run the local network and the integration test on a test machine.
-2. Synchronize a non-critical zone with `--dry-run` and examine the incompatible records.
+2. Synchronize a non-critical zone with `--dry-run` and examine the omitted records.
 3. Connect the bridge to a test resolver.
 4. Stop the bridge and observe the behaviour of the clients.

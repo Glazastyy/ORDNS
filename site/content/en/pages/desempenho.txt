@@ -8,6 +8,20 @@ Network latency is emulated by an intermediary that delays, drops and counts the
 
 The reference DNS serves the same names, signed with DNSSEC, in two chained zones, from a nearby server with all data in memory. This configuration favours the DNS, as it excludes recursion over the internet. The ORDNS network used laboratory proofs, which do not affect reads.
 
+# Hierarchy
+
+Each zone has two servers, at 20 and 120 ms. 40 domains were created, with records whose TTL is 300 seconds.
+
+{table:hierarquia-tempos}
+
+Publication takes one round trip to the farthest server. The first lookup in a domain requires one trip to the top-level domain and another to the domain; later ones require only the latter. The measurements without root and top-level domain were taken after shutting down all their servers, with a restarted client that had only the state written to disk.
+
+The cost of changing one name, without a network, is as follows:
+
+{table:zonas-grandes}
+
+The following sections, up to proof generation, concern the opaque mode.
+
 # Latency
 
 {table:latencia}
@@ -40,7 +54,7 @@ The bridge keeps the index and the read key while memory is available and the gl
 
 # Bridge cache
 
-The bridge keeps answers in DNS format and invalidates them when the record is created, changed or removed, when the credential is revoked or when the manifest changes, regardless of the TTL. If the local state exceeds the maximum age because contact with the network was lost, the bridge answers `SERVFAIL`.
+In the hierarchy, the bridge discards cached answers within about 2 seconds of a change to the zone. In the opaque mode, it keeps answers in DNS format and invalidates them when the record is created, changed or removed, when the credential is revoked or when the manifest changes, regardless of the TTL. If the local state exceeds the maximum age because contact with the network was lost, the bridge answers `SERVFAIL`.
 
 Resolvers with their own cache, placed in front of the bridge, keep answers until the TTL expires.
 
@@ -64,9 +78,9 @@ The machine was running other tasks during the measurement, so the times are hig
 
 For cached answers, the throughput per core of the bridge is equivalent to that of NSD, and bridges operate independently of each other. Four questions remain open for use at the scale of a public resolver:
 
-- the continuous volume of new names, to be sized with the evaluators;
-- keeping the full state in each bridge, tested with thousands of objects;
-- the publication limit of the network, described in [Architecture](page:arquitetura#scale);
+- the continuous volume of new names, to be sized with the servers of the zones;
+- in the opaque mode, keeping the full state in each bridge, tested with thousands of objects;
+- in the opaque mode, the publication limit of the network, described in [Architecture](page:arquitetura#scale);
 - behaviour under real traffic.
 
 # Aspects not measured

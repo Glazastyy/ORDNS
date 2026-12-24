@@ -8,11 +8,11 @@
     "rows": [
       [
         "Zone with names that reveal customers, projects or infrastructure",
-        "Suitable, subject to exposure through TLS certificates"
+        "Suitable with evaluators or in the opaque mode, subject to exposure through TLS certificates"
       ],
       [
         "Hosting third-party zones without access to their contents",
-        "Suitable"
+        "Suitable, with evaluators or in the opaque mode"
       ],
       [
         "Consortium with replicas kept by all members",
@@ -28,18 +28,18 @@
       ],
       [
         "Records changed every minute",
-        "Unsuitable"
+        "Suitable in the hierarchy; unsuitable in the opaque mode"
       ],
       [
         "Zone with SRV, CAA, wildcards or DKIM",
-        "Not supported in version 0.1"
+        "Suitable in the hierarchy"
       ],
       [
         "Anonymity against an observer of the entire network",
         "Outside the adversary model"
       ],
       [
-        "Independence from the registration authority",
+        "Independence from the parent zone or the registration authority",
         "Out of scope"
       ],
       [
@@ -160,7 +160,7 @@
         "yes",
         "yes",
         "yes, with the private modes",
-        "yes",
+        "with evaluators or in the opaque mode",
         "yes"
       ],
       [
@@ -168,13 +168,13 @@
         "as far as the bridge",
         "depends on the segment to the bridge",
         "no",
-        "yes",
+        "with evaluators or in the opaque mode",
         "yes"
       ]
     ]
   },
   "papeis": {
-    "caption": "Network roles",
+    "caption": "Roles in the opaque mode",
     "columns": [
       "Role",
       "Duty",
@@ -229,7 +229,7 @@
     ]
   },
   "parametros": {
-    "caption": "Default parameters of version 0.1",
+    "caption": "Default parameters of the replicated state and the opaque mode",
     "columns": [
       "Parameter",
       "Value"
@@ -728,6 +728,22 @@
     ],
     "rows": [
       [
+        "Holder signing for the zone of another",
+        "Refused by servers and clients"
+      ],
+      [
+        "Public resolver or server that alters the answer",
+        "Detected by the client"
+      ],
+      [
+        "Root and top-level domain out of operation",
+        "Known domains resolved, including after the client is restarted"
+      ],
+      [
+        "Zone with an expired signature",
+        "Records refused; delegations kept"
+      ],
+      [
         "Dictionary against a copy of the database",
         "0 of 128 names recovered, with all of them in the dictionary (NSEC3: 128 of 128)"
       ],
@@ -1086,6 +1102,10 @@
         "First height not yet finalized; repeat after a few seconds"
       ],
       [
+        "Zone not yet delegated when publishing",
+        "The parent zone has not processed the request, or the server has not admitted it with `ordns server admit`"
+      ],
+      [
         "The client reports a state from another network",
         "Network recreated; delete the client state, in the directory of `directory.json`"
       ],
@@ -1236,7 +1256,7 @@
       ],
       [
         "`ordns bridge`",
-        "Serves DNS to other resolvers from a local replica"
+        "Serves DNS to other resolvers"
       ],
       [
         "`ordns connect SERVER`",
@@ -1261,35 +1281,47 @@
     "rows": [
       [
         "`init`",
-        "Generates the keys and the credential request; `--recovery` also generates the recovery key"
+        "Generates the zone key and the request to the parent zone; `--server` names the servers and `--evaluator` the evaluators"
       ],
       [
-        "`install`",
-        "Installs the credential received"
+        "`request`",
+        "Generates a new request, as when changing servers"
       ],
       [
-        "`set`",
-        "Publishes all records of a name"
+        "`delegate`, `undelegate`",
+        "Authorizes or deauthorizes a zone below"
       ],
       [
-        "`delete`",
-        "Publishes the removal of a name"
+        "`set`, `delete`",
+        "Publishes all records of a name, or removes them"
       ],
       [
-        "`list`",
-        "Lists the local inventory"
-      ],
-      [
-        "`renew`",
-        "Republishes the whole inventory"
+        "`load`",
+        "Replaces the zone with the contents of a master file"
       ],
       [
         "`sync`",
         "Publishes from the current authoritative server"
       ],
       [
-        "`recover`",
-        "Prepares the replacement of lost or stolen keys"
+        "`publish`",
+        "Sends the newest version again to servers that lack it"
+      ],
+      [
+        "`renew`",
+        "Signs the zone again; `--every` repeats the operation every so many hours"
+      ],
+      [
+        "`rotate`, `retire`",
+        "Introduces a new key and disables the previous one"
+      ],
+      [
+        "`list`",
+        "Lists the contents and the period of the signature"
+      ],
+      [
+        "`show`",
+        "Displays the key and servers of a zone, verified from the root"
       ]
     ]
   },
@@ -1375,6 +1407,10 @@
         "Private read with two replicas"
       ],
       [
+        "`--resolver`",
+        "Queries the public resolvers of the network and verifies the proofs received"
+      ],
+      [
         "`--fresh`",
         "Ignores the cache of verified answers"
       ],
@@ -1416,6 +1452,10 @@
         "Same as `--private`"
       ],
       [
+        "`ORDNS_RESOLVER`",
+        "Same as `--resolver`"
+      ],
+      [
         "`ORDNS_INSECURE_LAB_PROOFS`",
         "Same as `--insecure-lab-proofs`"
       ],
@@ -1437,7 +1477,15 @@
     ],
     "rows": [
       [
-        "Publication, resolution, denial, removal, revocation and transfer",
+        "Hierarchy: root, top-level domains, domains, subdomains and public resolvers",
+        "Implemented"
+      ],
+      [
+        "88 record types, wildcards and master files",
+        "Implemented"
+      ],
+      [
+        "Opaque mode: publication, resolution, denial, removal, revocation and transfer",
         "Implemented"
       ],
       [
@@ -1467,6 +1515,293 @@
       [
         "Synchronization from an authoritative server",
         "Implemented"
+      ]
+    ]
+  },
+  "hierarquia": {
+    "caption": "Functions in the hierarchy",
+    "columns": [
+      "Function",
+      "Signs",
+      "Servers"
+    ],
+    "rows": [
+      [
+        "Root",
+        "List of top-level domains, with the key and servers of each",
+        "Validators finalize it by consensus; replicas copy it"
+      ],
+      [
+        "Top-level domain",
+        "Delegations to the holders of its domains",
+        "Those of the top-level domain"
+      ],
+      [
+        "Domain holder",
+        "Its own records and the delegations of subdomains",
+        "Those of the holder or of whomever it hires"
+      ],
+      [
+        "Public resolver",
+        "Nothing",
+        "Copies and delivers what the others signed, with the proofs"
+      ]
+    ]
+  },
+  "delegacao": {
+    "caption": "Fields of a delegation",
+    "columns": [
+      "Field",
+      "Content"
+    ],
+    "rows": [
+      [
+        "`zone_id`",
+        "Identifier of the zone, 32 random octets"
+      ],
+      [
+        "`key`",
+        "Ed25519 public key of the holder"
+      ],
+      [
+        "`servers`",
+        "Address and certificate digest of each server, up to 32"
+      ],
+      [
+        "`naming`",
+        "Evaluators of the zone, with threshold and addresses; absent when indices are direct"
+      ],
+      [
+        "`ttl`",
+        "Period after which to look for a newer version, 1 hour by default"
+      ]
+    ]
+  },
+  "compromissos-hierarquia": {
+    "caption": "Effects of compromising each part",
+    "columns": [
+      "Compromised part",
+      "The attacker can",
+      "The attacker cannot"
+    ],
+    "rows": [
+      [
+        "Servers of a zone",
+        "Refuse answers; deliver an earlier version, still valid, to a client that does not know the newer one; test names, if there are no evaluators",
+        "Alter or forge records"
+      ],
+      [
+        "Public resolver",
+        "Refuse answers, delay versions and observe the names looked up",
+        "Alter or forge records"
+      ],
+      [
+        "Key of a domain",
+        "Publish in the domain and delegate subdomains, until the parent zone names another key",
+        "Alter other zones"
+      ],
+      [
+        "Key of a top-level domain",
+        "Replace the delegations of its domains and take them over",
+        "Alter other top-level domains"
+      ],
+      [
+        "Governance threshold",
+        "Replace the delegation of any top-level domain",
+        "Do so without a record in the public state"
+      ],
+      [
+        "3 or more of 4 validators",
+        "Omit changes to the root zone or present old states",
+        "Authorize a top-level domain without the governance signatures"
+      ]
+    ]
+  },
+  "hierarquia-tempos": {
+    "caption": "Operations of the hierarchy (ms)",
+    "columns": [
+      "Operation",
+      "n",
+      "Median",
+      "p95"
+    ],
+    "rows": [
+      [
+        "Root authorizes a top-level domain, until finality",
+        "12",
+        "1352.2",
+        "2374.3"
+      ],
+      [
+        "Top-level domain authorizes a domain",
+        "40",
+        "123.9",
+        "124.6"
+      ],
+      [
+        "Holder publishes the zone for the first time",
+        "40",
+        "146.4",
+        "359.2"
+      ],
+      [
+        "Holder publishes a record",
+        "40",
+        "124.1",
+        "125.0"
+      ],
+      [
+        "Resolver in use notices the change",
+        "20",
+        "1390.3",
+        "1927.2"
+      ],
+      [
+        "Lookup, client started without state",
+        "40",
+        "434.8",
+        "523.6"
+      ],
+      [
+        "Lookup, domain never seen",
+        "39",
+        "45.7",
+        "47.0"
+      ],
+      [
+        "Lookup, another name of a known domain",
+        "39",
+        "22.9",
+        "24.9"
+      ],
+      [
+        "Repeated lookup",
+        "39",
+        "less than 0.1",
+        "less than 0.1"
+      ],
+      [
+        "Without root and top-level domain, first lookup after restart",
+        "1",
+        "48.1",
+        "48.1"
+      ],
+      [
+        "Without root and top-level domain, new name of a known domain",
+        "38",
+        "23.3",
+        "24.0"
+      ]
+    ]
+  },
+  "zonas-grandes": {
+    "caption": "Cost by zone size, without a network",
+    "columns": [
+      "Names",
+      "Create and sign the zone (s)",
+      "Change one name, holder (ms)",
+      "Check and store, server (ms)",
+      "Transfer (octets)"
+    ],
+    "rows": [
+      [
+        "1 thousand",
+        "0.01",
+        "0.2",
+        "0.2",
+        "585"
+      ],
+      [
+        "10 thousand",
+        "0.13",
+        "0.2",
+        "0.2",
+        "585"
+      ],
+      [
+        "100 thousand",
+        "1.14",
+        "0.3",
+        "0.2",
+        "587"
+      ]
+    ]
+  },
+  "cmd-opaco": {
+    "caption": "`ordns opaque` commands",
+    "columns": [
+      "Command",
+      "Effect"
+    ],
+    "rows": [
+      [
+        "`init`",
+        "Generates the keys and the credential request; `--recovery` also generates the recovery key"
+      ],
+      [
+        "`install`",
+        "Installs the credential received"
+      ],
+      [
+        "`set`",
+        "Publishes all records of a name"
+      ],
+      [
+        "`delete`",
+        "Publishes the removal of a name"
+      ],
+      [
+        "`list`",
+        "Lists the local inventory"
+      ],
+      [
+        "`renew`",
+        "Republishes the whole inventory"
+      ],
+      [
+        "`recover`",
+        "Prepares the replacement of lost or stolen keys"
+      ]
+    ]
+  },
+  "cmd-raiz": {
+    "caption": "`ordns root` and `ordns server` commands",
+    "columns": [
+      "Command",
+      "Effect"
+    ],
+    "rows": [
+      [
+        "`root show`",
+        "Lists the top-level domains and their servers"
+      ],
+      [
+        "`root delegate`, `root remove`",
+        "Authorizes or deauthorizes a top-level domain"
+      ],
+      [
+        "`root sign`",
+        "Adds signatures to a change of the root"
+      ],
+      [
+        "`server admit`",
+        "Accepts a zone, from the request of its holder"
+      ],
+      [
+        "`server open`",
+        "Accepts any zone delegated from the root"
+      ],
+      [
+        "`server follow`",
+        "Keeps a copy of the zones named"
+      ],
+      [
+        "`server peer`",
+        "Exchanges versions directly with another server of the same zones"
+      ],
+      [
+        "`server share`",
+        "Installs a share for evaluating the names of a zone"
       ]
     ]
   }

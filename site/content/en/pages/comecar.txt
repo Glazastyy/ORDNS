@@ -1,4 +1,4 @@
-Procedure for running a complete network on one computer: 7 evaluators, 4 validators, 2 replicas, a relay and a gateway, in a single process.
+Procedure for running a complete network on one computer and walking the hierarchy from the root to a subdomain. The local network has 7 evaluators, 4 validators, 2 replicas, a relay, a gateway and the top-level domain `example` with 2 servers, in a single process.
 
 # Requirements
 
@@ -21,47 +21,75 @@ In the source directory:
     ordns devnet run &
     ordns status
 
-The `status` command displays the verified checkpoint and the height of each node. The network created includes a registration authority with competence over `example`.
+The `status` command displays the verified checkpoint and the height of each node.
 
-# Creating a zone
+# Creating a top-level domain
 
-    ordns zone init company.json company.example
-    ordns registrar issue company.json.request --out grant.json
-    ordns zone install company.json grant.json
+    ordns node-init zones tld.node --listen 127.0.0.1:7500 --directory devnet/directory.json
+    ordns zone init net.json net --server tld.node.public
+    ordns server admit tld.node net.json.request
+    ordns node tld.node &
+    ordns root delegate net.json.request
+    ordns zone publish net.json
 
-The first command generates the keys and the credential request; the second is run by the registration authority; the third installs the credential received.
+The first command creates a zone server. The second generates the key of the `net` zone and the delegation request, and the third authorizes the server to receive it. The `root delegate` command is run by the governance of the root.
 
-The file `company.json` contains the zone key and must be kept secret. If the variable `ORDNS_PASSPHRASE` is set at creation, the file is written encrypted.
+The file `net.json` contains the zone key and must be kept secret. If the variable `ORDNS_PASSPHRASE` is set at creation, the file is written encrypted.
+
+# Creating a domain
+
+    ordns node-init zones my.node --listen 127.0.0.1:7501 --directory devnet/directory.json
+    ordns zone init glazastov.json glazastov.net --server my.node.public
+    ordns server admit my.node glazastov.json.request
+    ordns node my.node &
+    ordns zone delegate net.json glazastov.json.request
+
+The last command is run by the holder of `net`.
 
 # Publishing records
 
-    ordns zone set company.json api.company.example "A 300 192.0.2.10" "TXT 60 hello"
-    ordns zone set company.json www.company.example "CNAME 300 api.company.example"
-    ordns zone list company.json
+    ordns zone set glazastov.json www.glazastov.net "A 300 192.0.2.7" "HTTPS 300 1 . alpn=h2"
+    ordns zone load glazastov.json master-file.txt
+    ordns zone list glazastov.json
 
-The `set` command publishes the complete set of records of the name and replaces the previous one.
+The `set` command publishes the complete set of records of a name and replaces the previous one. The `load` command replaces the whole zone with the contents of a file in the format of RFC 1035, used by BIND.
+
+# Delegating a subdomain
+
+    ordns node-init zones shop.node --listen 127.0.0.1:7502 --directory devnet/directory.json
+    ordns zone init shop.json shop.glazastov.net --server shop.node.public
+    ordns server admit shop.node shop.json.request
+    ordns node shop.node &
+    ordns zone delegate glazastov.json shop.json.request
+    ordns zone set shop.json a.shop.glazastov.net "A 60 192.0.2.44"
 
 # Resolving names
 
-    ordns resolve www.company.example A
-    ordns resolve missing.company.example A
-    ordns resolve www.company.example A --oblivious --private
+    ordns resolve www.glazastov.net A
+    ordns resolve missing.glazastov.net A
+    ordns resolve www.glazastov.net A --resolver
+    ordns resolve www.glazastov.net A --oblivious --private
+    ordns zone show shop.glazastov.net
 
-The first command follows the CNAME to the address. The second returns a proven absence. The third uses the relay and a homomorphic read.
+The second command returns a proven absence. The third queries a public resolver and verifies the chain received. The fourth uses the relay and a homomorphic read. The last displays the key and servers of the holder, verified from the root.
 
 # Local resolver
 
     ordns stub --listen 127.0.0.1:5353 &
-    dig @127.0.0.1 -p 5353 www.company.example
+    dig @127.0.0.1 -p 5353 www.glazastov.net
 
 The `stub` serves conventional DNS and verifies the answers locally.
 
-# Revoking a zone
+# Using the opaque mode
 
-    ordns registrar revoke company.example
-    ordns resolve www.company.example A --fresh
+The local network includes the `opaque` scope and a registration authority with competence over it.
 
-Resolution now returns `REVOKED`.
+    ordns opaque init company.json company.opaque
+    ordns registrar issue company.json.request --out grant.json
+    ordns opaque install company.json grant.json
+    ordns opaque set company.json api.company.opaque "A 300 192.0.2.10"
+    ordns resolve api.company.opaque A
+    ordns registrar revoke company.opaque
 
 # Integration test with DNS servers
 
@@ -69,11 +97,11 @@ Requires BIND and `dig`. Other servers are included in the test when installed.
 
     scripts/existing-dns.sh target/release/ordns /tmp/ordns-test
 
-The script publishes a zone from BIND, starts the bridge and configures each server with the output of `ordns connect`. It then changes the zone, checks propagation and stops the bridge to verify that no server falls back to the conventional DNS. The last line displays `PASSED` and the list of servers tested.
+The script publishes a zone from BIND, starts the bridge and configures each server with the output of `ordns connect`. It then changes the zone, checks propagation, shuts down the root and the top-level domain, checks that new and changed names are resolved and stops the bridge to verify that no server falls back to the conventional DNS. The last line displays `PASSED` and the list of servers tested.
 
 # Generating real proofs
 
-All nodes verify real proofs. Generating them requires a specific build:
+Only the opaque mode requires proofs. All nodes verify them; generating them requires a specific build:
 
     cargo build --release -p ordns-node --features prove
 

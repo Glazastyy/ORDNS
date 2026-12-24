@@ -8,6 +8,20 @@ A latência de rede é emulada por um intermediário que atrasa, descarta e cont
 
 O DNS de referência serve os mesmos nomes, assinados com DNSSEC, em duas zonas encadeadas, a partir de um servidor próximo com todos os dados em memória. A configuração favorece o DNS, por excluir a recursão na internet. A rede ORDNS usou provas de laboratório, que não interferem nas leituras.
 
+# Hierarquia
+
+Cada zona tem dois servidores, a 20 e a 120 ms. Foram criados 40 domínios, com registros de TTL de 300 segundos.
+
+{table:hierarquia-tempos}
+
+A publicação leva uma ida e volta ao servidor mais distante. A primeira consulta a um domínio requer uma ida ao domínio de topo e outra ao domínio; as seguintes, somente a última. As medições sem raiz nem domínio de topo foram feitas depois de desligar todos os servidores deles, com um cliente reiniciado que dispunha apenas do estado gravado em disco.
+
+O custo de alterar um nome, sem rede, é o seguinte:
+
+{table:zonas-grandes}
+
+As seções seguintes, até a geração de provas, referem-se ao modo opaco.
+
 # Latência
 
 {table:latencia}
@@ -40,7 +54,7 @@ O índice e a chave de leitura são mantidos pela ponte enquanto houver memória
 
 # Cache da ponte
 
-A ponte mantém respostas em formato DNS e as invalida quando ocorre criação, alteração ou remoção do registro, revogação da credencial ou mudança do manifesto, independentemente do TTL. Se o estado local ultrapassar a idade máxima por perda de contato com a rede, a ponte responde `SERVFAIL`.
+Na hierarquia, a ponte descarta as respostas em cache em cerca de 2 segundos após a alteração da zona. No modo opaco, mantém respostas em formato DNS e as invalida quando ocorre criação, alteração ou remoção do registro, revogação da credencial ou mudança do manifesto, independentemente do TTL. Se o estado local ultrapassar a idade máxima por perda de contato com a rede, a ponte responde `SERVFAIL`.
 
 Resolvedores com cache próprio, colocados à frente da ponte, mantêm as respostas até o vencimento do TTL.
 
@@ -64,9 +78,9 @@ A máquina executava outras tarefas durante a medição, o que torna os tempos s
 
 Para respostas em cache, a vazão por núcleo da ponte é equivalente à do NSD, e as pontes operam de forma independente entre si. Quatro questões permanecem em aberto para uso na escala de um resolvedor público:
 
-- o volume contínuo de nomes inéditos, a ser dimensionado com os avaliadores;
-- a manutenção do estado integral em cada ponte, testada com milhares de objetos;
-- o limite de publicações da rede, descrito em [Arquitetura](page:arquitetura#escala);
+- o volume contínuo de nomes inéditos, a ser dimensionado com os servidores das zonas;
+- no modo opaco, a manutenção do estado integral em cada ponte, testada com milhares de objetos;
+- no modo opaco, o limite de publicações da rede, descrito em [Arquitetura](page:arquitetura#escala);
 - o comportamento sob tráfego real.
 
 # Aspectos não medidos

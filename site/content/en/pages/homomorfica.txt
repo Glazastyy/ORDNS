@@ -1,4 +1,4 @@
-The homomorphic mode lets a single replica answer a lookup without knowing the requested index or the returned object. The technique is computational private information retrieval (PIR).
+The homomorphic mode lets a single replica answer a lookup without knowing the requested index or the returned object. The technique is computational private information retrieval (PIR). It applies to zones of the hierarchy, where the database is the zone, and to the opaque mode, where the database is the entire state.
 
 # Rationale
 

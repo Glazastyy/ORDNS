@@ -2,7 +2,7 @@ As aplicações abaixo decorrem do projeto do sistema. A versão 0.1 é experime
 
 # Hospedagem de zonas com nomes sensíveis
 
-Aplica-se a organizações cujos nomes de host revelam infraestrutura interna, clientes ou projetos. Um provedor de software que atribui a cada cliente um subdomínio (`cliente.servico.example`) tem na zona a sua carteira de clientes. Com o ORDNS, o provedor de hospedagem armazena objetos cifrados e não consegue identificar quais pertencem à zona.
+Aplica-se a organizações cujos nomes de host revelam infraestrutura interna, clientes ou projetos. Um provedor de software que atribui a cada cliente um subdomínio (`cliente.servico.example`) tem na zona a sua carteira de clientes. Com o ORDNS, o provedor de hospedagem armazena objetos cifrados. Se a zona usa avaliadores, ele não consegue testar nomes contra a cópia; no [modo opaco](page:modo-opaco), também não identifica a zona.
 
 A proteção cobre o armazenamento e a consulta de nomes. O nome ainda pode ser divulgado por outros meios, dos quais o mais frequente é a emissão de certificado TLS por autoridade pública, que registra o nome nos logs de transparência de certificados. Certificados curinga ou emitidos por autoridade interna evitam esse registro. A publicação simultânea da zona no DNS convencional anula a confidencialidade do catálogo.
 
@@ -18,9 +18,17 @@ O cliente detecta alteração de registros e negação falsa de existência, ind
 
 Os modos de leitura privada ocultam da réplica o índice consultado, e o modo oblíquo oculta o endereço de rede do cliente. Os níveis de proteção e seus custos estão em [Privacidade](page:privacidade).
 
+# Resolvedores públicos
+
+Um operador sem zonas próprias pode copiar e distribuir registros de terceiros. As respostas levam as assinaturas dos titulares, e o cliente as verifica sem confiar no operador. A cópia também mantém a resolução quando a raiz ou o domínio de topo estão fora de operação.
+
+# Registros alterados com frequência
+
+Na hierarquia, uma alteração chega aos servidores em uma ida e volta e aos resolvedores em uso em cerca de 2 segundos. O prazo atende balanceamento por DNS e descoberta de serviços.
+
 # Resistência a bloqueio seletivo
 
-Avaliadores não identificam o nome sobre o qual operam e, por isso, não podem recusar um nome específico. Réplicas podem recusar um índice, desde que alguém o calcule a partir do nome; o bloqueio de uma zona inteira exige conhecer e calcular cada nome. A autoridade de registro conserva a capacidade de revogar a zona.
+Esta seção e a seguinte se referem ao modo opaco. Avaliadores não identificam o nome sobre o qual operam e, por isso, não podem recusar um nome específico. Réplicas podem recusar um índice, desde que alguém o calcule a partir do nome; o bloqueio de uma zona inteira exige conhecer e calcular cada nome. A autoridade de registro conserva a capacidade de revogar a zona.
 
 # Auditoria e recuperação
 
@@ -38,11 +46,10 @@ A implementação reúne função pseudoaleatória oblíqua com limiar, geraçã
 
 # Casos não atendidos
 
-- Zonas sem nomes sensíveis. DNSSEC oferece autenticação com menor custo e implementação madura.
-- Registros alterados em intervalos de segundos ou minutos, como balanceamento por DNS e descoberta de serviços. A geração de provas impede esse uso.
-- Zonas que dependem de SRV, CAA, HTTPS, curingas, delegação de subzonas ou nomes com sublinhado (DKIM, DMARC). O perfil 0.1 não os inclui.
+- Zonas em que basta autenticar os registros. DNSSEC atende com implementação madura.
+- Registros alterados com frequência, no modo opaco. A geração de provas impede esse uso.
 - Anonimato contra adversário que observa toda a rede. O Tor é mais adequado e pode ser usado em conjunto.
-- Independência em relação à autoridade de registro.
+- Independência em relação à autoridade de registro ou à zona superior.
 - Uso em produção, até que haja auditoria.
 
 # Resumo

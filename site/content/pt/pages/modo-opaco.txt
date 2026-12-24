@@ -1,0 +1,62 @@
+Operações do modo da especificação original, usado em espaços de nomes que a governança declara fora da hierarquia. As réplicas guardam o estado inteiro sem identificar nomes, conteúdo ou titulares, e cada alteração é aceita por consenso mediante prova de conhecimento zero. Um escopo opaco tem precedência sobre um domínio de topo de mesmo nome.
+
+O comando `ordns opaque` reúne as operações do titular. Curingas, delegação e rótulos com sublinhado existem somente na [hierarquia](page:hierarquia). As estruturas de dados e os cálculos estão em [Protocolo](page:protocolo).
+
+# Participantes
+
+{table:papeis}
+
+# Emissão da credencial
+
+O titular gera um par de chaves de zona e envia a chave pública à autoridade de registro. A autoridade verifica a titularidade do domínio pelos procedimentos que já adota e devolve uma credencial assinada, que associa a chave ao ápice da zona por prazo determinado. A credencial fica em poder do titular e é publicada somente dentro do registro cifrado.
+
+# Publicação
+
+Para publicar `api.empresa.example` com o endereço `192.0.2.10`:
+
+1. O programa do titular envia o nome cegado aos avaliadores. Com quatro respostas válidas, calcula o índice e a chave de leitura do nome.
+2. Monta o registro, que inclui a credencial, assina-o, completa o tamanho até a classe seguinte (1024, 4096 ou 16384 octetos) e o cifra.
+3. Gera a prova de conhecimento zero.
+4. Envia aos validadores o objeto cifrado, com o índice, e a prova.
+5. Os validadores verificam a prova e o número de versão e incluem a alteração em uma altura. O checkpoint correspondente é assinado.
+6. As réplicas recebem a alteração, conferem-na e atualizam o estado.
+
+O publicador recebe um recibo quando a alteração é finalizada. Com checkpoints a cada 5 segundos, a mediana entre o envio e o recibo foi de 4,2 segundos, sem contar a geração da prova.
+
+# Resolução
+
+1. O cliente obtém o índice e a chave de leitura junto aos avaliadores. O resultado é mantido em cache cifrado e reutilizado enquanto a chave global não mudar.
+2. Solicita a uma réplica o objeto armazenado no índice.
+3. Verifica as assinaturas e a idade do checkpoint, bem como o caminho de Merkle do objeto até a raiz assinada.
+4. Decifra o objeto e confere o nome, a assinatura do titular, a credencial, os prazos e a lista de revogações.
+5. Entrega os registros à aplicação.
+
+Quando uma verificação falha, o cliente consulta outra réplica. Se nenhuma fornecer resposta válida, retorna erro. Para os escopos atendidos pelo ORDNS, o cliente não recorre ao DNS convencional.
+
+# Negação de existência
+
+O estado é uma árvore de Merkle esparsa em que cada índice possível tem posição fixa. A réplica prova a ausência de um objeto com o caminho até a posição vazia. A prova se refere somente ao índice solicitado e não identifica índices vizinhos, diferentemente do NSEC.
+
+# Revogação
+
+A autoridade de registro publica o identificador de revogação da credencial. Os clientes mantêm a lista completa de identificadores revogados e rejeitam qualquer registro emitido sob credencial constante da lista. Os objetos da zona permanecem armazenados até expirar, sem que a rede saiba quais são.
+
+O titular solicita nova credencial com a chave de recuperação e publica novamente os registros.
+
+# Informação disponível a cada participante
+
+{table:visao-simples}
+
+Com relay e gateway operados por entidades distintas, nenhum participante isolado associa o endereço do cliente ao índice consultado.
+
+# Comportamento em falhas
+
+- Avaliadores: a resolução de nomes novos requer quatro de sete. Abaixo disso, somente os nomes cujo índice está em cache são resolvidos.
+- Validadores: em um comitê de quatro, a falha de um é tolerada. A falha de dois interrompe a finalização de alterações e, decorridos 60 segundos, os clientes passam a rejeitar o estado por idade.
+- Réplicas: o cliente substitui a que falhar ou fornecer resposta inválida.
+
+As consequências do comprometimento de cada parte estão em [Segurança](page:seguranca#consequencias-de-comprometimento).
+
+# Integração com aplicações
+
+Aplicações usam DNS. O programa `ordns stub` atende consultas DNS na própria máquina, com verificação local. A ponte (`ordns bridge`) atende os resolvedores de uma rede; nesse caso a verificação é feita pela ponte, em cujo operador os usuários passam a confiar. Ver [Integração com DNS](page:adotar).

@@ -10,7 +10,7 @@ Os exemplos desta página usam limiar de 3 avaliadores em 4. Comitês maiores to
 
     ordns node-init evaluator meu-no.json --listen 0.0.0.0:7400 --advertise 192.0.2.1:7400
 
-Os papéis são `evaluator`, `validator`, `replica`, `relay` e `gateway`. O arquivo `meu-no.json` é secreto; `meu-no.json.public` é enviado aos demais operadores. A criação de um relay requer o arquivo `.public` do gateway correspondente.
+Os papéis são `evaluator`, `validator`, `replica`, `relay`, `gateway`, `zones` e `resolver`. O arquivo `meu-no.json` é secreto; `meu-no.json.public` é enviado aos demais operadores. A criação de um relay requer o arquivo `.public` do gateway correspondente.
 
 # Cerimônia de geração da chave
 
@@ -48,6 +48,36 @@ O arquivo `directory.json` é público e constitui a raiz de confiança dos clie
 
 A finalização de alturas começa quando há quórum de validadores. O comando `ordns status` exibe a situação dos nós.
 
+# Domínios de topo
+
+    ordns root show
+    ordns root delegate net.json.request --key governanca-1.key
+    ordns root sign root-change.json --key governanca-3.key
+
+O pedido `net.json.request` é gerado pelo titular do domínio de topo com `ordns zone init`. Quando as assinaturas são insuficientes, o segundo comando grava `root-change.json`, a ser completado pelos demais membros. O comando `ordns root remove` retira a autorização.
+
+# Servidor de zonas
+
+    ordns node-init zones servidor.json --listen 0.0.0.0:7400 --advertise 203.0.113.5:7400 --directory directory.json
+    ordns server admit servidor.json zona.json.request
+    ordns node servidor.json
+
+O operador aceita zonas determinadas com `admit` ou qualquer zona delegada a partir da raiz com `ordns server open`. Servidores de uma mesma zona são ligados com `ordns server peer`.
+
+# Resolvedor público
+
+    ordns node-init resolver resolvedor.json --listen 0.0.0.0:7400 --advertise 203.0.113.9:7400 --directory directory.json
+    ordns server follow resolvedor.json net glazastov.net
+    ordns node resolvedor.json
+
+O resolvedor não administra zonas nem requer autorização. O comando `follow` é opcional e mantém cópias integrais das zonas indicadas.
+
+# Renovação das zonas
+
+A assinatura de uma zona vence em 14 dias. O titular deve manter a renovação em execução:
+
+    ordns zone renew zona.json --every 24
+
 # Alterações de configuração
 
 As alterações são propostas sujeitas ao limiar de assinaturas da governança em vigor:
@@ -73,19 +103,19 @@ Cópias de segurança do arquivo do nó contêm a parcela anterior e devem ser e
 
 # Substituição da chave global
 
-Uma cerimônia sem `--reshare`, com valor maior de `--generation`, gera nova chave global. Todos os índices mudam, e cada titular precisa executar `ordns zone renew` durante a transição. A operação destina-se ao comprometimento da chave.
+Uma cerimônia sem `--reshare`, com valor maior de `--generation`, gera nova chave global. Todos os índices mudam, e cada titular precisa executar `ordns opaque renew` durante a transição. A operação destina-se ao comprometimento da chave.
 
-# Recuperação de zona
+# Recuperação de zona opaca
 
 A chave de recuperação é gerada na criação da zona e deve ser mantida fora de linha:
 
-    ordns zone init zona.json empresa.example --recovery recuperacao.json
+    ordns opaque init zona.json empresa.example --recovery recuperacao.json
 
 Em caso de perda ou comprometimento da chave da zona:
 
-    ordns zone recover recuperacao.json zona-nova.json
+    ordns opaque recover recuperacao.json zona-nova.json
     ordns registrar recover zona-nova.json.request --out grant.json --registrar autoridade.json
-    ordns zone install zona-nova.json grant.json
+    ordns opaque install zona-nova.json grant.json
 
 A autoridade revoga a credencial anterior e emite a nova. O titular republica os registros.
 
@@ -106,4 +136,5 @@ Os arquivos secretos são criados com permissão restrita ao proprietário. Com 
 - Sincronismo de relógio: a tolerância é de 10 segundos.
 - Espaço em disco, em especial o do registro de transações.
 - Memória das réplicas com leitura homomórfica, limitada por `homomorphic_mib`.
+- Vencimento das assinaturas das zonas, por `ordns zone list`.
 - Taxa de recusas nos avaliadores, limitada por `rate_per_second`.

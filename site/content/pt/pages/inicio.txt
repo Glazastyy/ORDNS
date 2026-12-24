@@ -1,38 +1,38 @@
-O ORDNS (Oblivious Replicated Domain Name System) é um sistema de nomes de domínio cujos servidores armazenam registros cifrados, indexados por valores de 256 bits dos quais não se obtém o nome correspondente. O cliente verifica cada resposta contra um estado assinado por um comitê de validadores.
+O ORDNS (Oblivious Replicated Domain Name System) é um sistema de nomes de domínio cujos registros são assinados e cifrados pelo titular da zona. Os servidores armazenam e entregam os dados sem dispor de chave que permita alterá-los, e o cliente verifica cada resposta a partir da raiz.
 
-A hierarquia de nomes do DNS é preservada, assim como as autoridades de registro. O titular de `empresa.com.br` no DNS é o titular de `empresa.com.br` no ORDNS.
+A hierarquia do DNS é preservada. A raiz autoriza os domínios de topo, cada domínio de topo autoriza os titulares dos seus domínios, e cada titular administra os próprios registros e pode delegar subdomínios.
 
 Versão atual: 0.1, experimental. O código não passou por auditoria externa e não há rede pública em operação. A página [Situação do projeto](page:situacao) relaciona o que está implementado, o que foi testado e o que está pendente.
 
-# Escopo
+# Funções
 
-No DNS, o operador de um servidor autoritativo tem acesso ao conteúdo integral das zonas que hospeda. DNS sobre TLS e DNS sobre HTTPS cifram o transporte até o resolvedor e deixam essa condição inalterada; o DNSSEC autentica os registros, que continuam legíveis. O ORDNS trata do armazenamento e da consulta: permite que uma zona seja replicada por operadores sem relação de confiança com o titular.
+{table:hierarquia}
 
 # Mecanismo
 
-1. O nome é convertido em um índice e em uma chave de leitura por uma função pseudoaleatória oblíqua com limiar. A chave da função é repartida entre sete avaliadores, dos quais quatro precisam responder. Os avaliadores recebem o nome cegado por um fator aleatório.
-2. O titular cifra o registro com uma chave derivada da chave de leitura e gera uma prova de conhecimento zero de que possui credencial válida para o nome.
-3. Os validadores verificam a prova, ordenam as alterações por consenso bizantino e assinam um checkpoint do estado a cada 5 segundos.
-4. As réplicas distribuem o estado e respondem a consultas por índice, com uma prova de Merkle de presença ou de ausência.
-5. O cliente verifica o checkpoint, o caminho de Merkle, a assinatura do titular e a credencial antes de entregar o resultado à aplicação.
+1. O titular gera a chave da zona e envia um pedido ao titular da zona superior, que publica uma delegação com a chave e os servidores do solicitante.
+2. O titular cifra os registros, assina a versão da zona e a envia aos seus servidores. Uma alteração não passa pela raiz nem pelo domínio de topo.
+3. O cliente percorre as delegações a partir da raiz e verifica, em cada nível, a assinatura e a prova de Merkle do objeto lido.
+4. Resolvedores públicos guardam cópias e as entregam com as provas. O cliente faz as mesmas verificações sobre a resposta deles.
+
+As operações estão descritas em [Funcionamento](page:como-funciona), e as estruturas, em [Hierarquia](page:hierarquia).
 
 # Propriedades
 
-- A posse de uma réplica não permite enumerar os nomes armazenados nem testar um dicionário localmente. Cada tentativa depende da resposta de quatro avaliadores, sujeita a limite de taxa.
-- Respostas adulteradas são rejeitadas pelo cliente, inclusive a negação falsa de um nome existente.
-- A leitura pode ocultar da réplica o objeto consultado, por [recuperação privada de informação](page:homomorfica) com uma réplica (criptografia homomórfica) ou com duas.
+- Publicar um registro leva 124 ms em rede emulada, com o servidor mais distante a 120 ms de ida e volta.
+- Resolvedores em uso percebem uma alteração em cerca de 2 segundos, qualquer que seja o TTL.
+- Com a raiz e o domínio de topo fora de operação, os domínios já consultados continuam a ser resolvidos e atualizados.
+- São aceitos os 88 tipos de registro da tabela da IANA com formato publicado, curingas e tipos desconhecidos na notação da RFC 3597.
+- A leitura pode ocultar do servidor o objeto consultado, por [criptografia homomórfica](page:homomorfica).
 - Resolvedores existentes acessam o ORDNS por uma [ponte DNS](page:adotar), testada com Unbound, BIND, PowerDNS, Knot Resolver, dnsmasq e CoreDNS.
 
-# Restrições da versão 0.1
+# Modo opaco
 
-- Gerar a prova de uma publicação leva cerca de 1 h 36 min em 4 núcleos de processador, sem GPU.
-- São aceitos os tipos A, AAAA, CNAME, MX e TXT, em nomes de host.
-- O prazo máximo de um registro é de 7 dias, ao fim dos quais precisa ser republicado.
-- A construção com limiar e a relação provada ainda não têm demonstração formal de segurança.
+O [modo opaco](page:modo-opaco) é o da especificação original e atende espaços de nomes fora da hierarquia. As réplicas guardam o estado inteiro sem identificar nomes, conteúdo ou titulares. Cada publicação passa por consenso e requer uma prova de conhecimento zero, cuja geração leva cerca de 1 h 36 min em 4 núcleos de processador.
 
 # Documentação
 
 - [Motivação](page:por-que) e [aplicações](page:para-que).
-- [Funcionamento](page:como-funciona), para uma visão geral das operações.
+- [Funcionamento](page:como-funciona), [hierarquia](page:hierarquia) e [modo opaco](page:modo-opaco), para as operações.
 - [Arquitetura](page:arquitetura), [protocolo](page:protocolo) e [criptografia](page:criptografia), para a especificação das partes.
 - [Instalação](page:comecar), [integração com DNS](page:adotar) e [operação de uma rede](page:operar), para uso do programa.

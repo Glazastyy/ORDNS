@@ -6,8 +6,9 @@ Version 0.1, experimental.
 
 # Tests performed
 
-- Complete cycle with real proofs: publication, finalization, resolution, proof of absence and revocation. The revocation was carried out in a second session, on the network restored from disk.
-- Integration with Unbound, BIND, PowerDNS Recursor, Knot Resolver, dnsmasq and CoreDNS. The configuration for systemd-resolved is generated but has not been tested.
+- Hierarchy: delegation from the root to subdomains, key changes, expired signatures, attempts to change the zone of another holder, and resolution without root or top-level domain.
+- Complete cycle of the opaque mode with real proofs: publication, finalization, resolution, proof of absence and revocation. The revocation was carried out in a second session, on the network restored from disk.
+- Integration with Unbound, BIND, PowerDNS Recursor, Knot Resolver, dnsmasq and CoreDNS, including with the root and the top-level domain shut down. The configuration for systemd-resolved is generated but has not been tested.
 - Reading by transfer of a zone of 100 thousand names from BIND and NSD, without publication.
 - Network among independent operators: distributed ceremony, foundation, share renewal and zone recovery.
 - Attacks listed in [Security](page:seguranca#tested-attacks).
@@ -21,7 +22,9 @@ All tests were run on a single machine, with a local or emulated network.
 - Formal proof for the threshold function and the proven relation.
 - Operation in a real network.
 - Reduction of proof generation time, including with a GPU.
-- Record types other than A, AAAA, CNAME, MX and TXT.
+- Detection of divergent versions of the same zone.
+- Labels with underscores in the opaque mode.
+- Zones with more than 100 thousand names.
 - Support for hardware security modules.
 - Native client for browsers and mobile devices.
 - Publication of the source code.
@@ -30,18 +33,17 @@ All tests were run on a single machine, with a local or emulated network.
 
 The steps are in order of execution, without set dates.
 
-1. Pilot on geographically distributed servers, with real proofs.
+1. Pilot of the hierarchy on geographically distributed servers.
 2. Proof generation on a GPU, reduction of the proven relation and handling of the concurrency between proofs and revocations.
 3. External review of the specification.
 4. Publication of the source code and the test vectors.
-5. Inclusion of SRV, CAA and names with underscores.
-6. Code audit.
+5. Code audit.
 
 Production use will be evaluated after the last step.
 
 # Conditions for revising the project
 
-The project will be revised if a flaw that cannot be corrected is found in the threshold construction, or if proof generation time cannot be reduced to values compatible with everyday use. In the latter case the system would be restricted to zones that change infrequently. Viability also depends on independent organizations joining to form the committees.
+The project will be revised if a flaw that cannot be corrected is found in the threshold construction, or if proof generation time cannot be reduced to values compatible with everyday use. In the latter case the opaque mode would be restricted to zones that change infrequently. Viability also depends on independent organizations joining to form the committees.
 
 # Contributions
 

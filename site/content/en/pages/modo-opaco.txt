@@ -1,0 +1,62 @@
+Operations of the mode of the original specification, used in name spaces that the governance declares outside the hierarchy. Replicas hold the entire state without identifying names, content or holders, and each change is accepted by consensus upon a zero-knowledge proof. An opaque scope takes precedence over a top-level domain of the same name.
+
+The `ordns opaque` command groups the operations of the holder. Wildcards, delegation and labels with underscores exist only in the [hierarchy](page:hierarquia). Data structures and computations are given in [Protocol](page:protocolo).
+
+# Participants
+
+{table:papeis}
+
+# Credential issuance
+
+The holder generates a zone key pair and sends the public key to the registration authority. The authority checks ownership of the domain by its existing procedures and returns a signed credential, which binds the key to the zone apex for a fixed period. The credential remains with the holder and is published only inside the encrypted record.
+
+# Publication
+
+To publish `api.company.example` with the address `192.0.2.10`:
+
+1. The holder's program sends the blinded name to the evaluators. With four valid responses, it computes the index and the read key of the name.
+2. It assembles the record, which includes the credential, signs it, pads it to the next size class (1024, 4096 or 16384 octets) and encrypts it.
+3. It generates the zero-knowledge proof.
+4. It sends the encrypted object, with its index, and the proof to the validators.
+5. The validators verify the proof and the version number and include the change in a height. The corresponding checkpoint is signed.
+6. The replicas receive the change, check it and update their state.
+
+The publisher receives a receipt when the change is final. With checkpoints every 5 seconds, the median time from submission to receipt was 4.2 seconds, excluding proof generation.
+
+# Resolution
+
+1. The client obtains the index and the read key from the evaluators. The result is kept in an encrypted cache and reused for as long as the global key does not change.
+2. It requests the object stored at the index from a replica.
+3. It verifies the signatures and age of the checkpoint, and the Merkle path from the object to the signed root.
+4. It decrypts the object and checks the name, the holder's signature, the credential, the expiry times and the revocation list.
+5. It returns the records to the application.
+
+When a check fails, the client queries another replica. If none supplies a valid answer, it returns an error. For scopes served by ORDNS, the client does not fall back to the conventional DNS.
+
+# Denial of existence
+
+The state is a sparse Merkle tree in which every possible index has a fixed position. The replica proves the absence of an object with the path to the empty position. The proof concerns the requested index alone and does not identify neighbouring indices, unlike NSEC.
+
+# Revocation
+
+The registration authority publishes the revocation identifier of the credential. Clients keep the complete list of revoked identifiers and reject any record issued under a credential on the list. The objects of the zone remain stored until they expire, and the network does not know which they are.
+
+The holder requests a new credential with the recovery key and publishes the records again.
+
+# Information available to each participant
+
+{table:visao-simples}
+
+With a relay and a gateway operated by distinct entities, no single participant associates the client's address with the requested index.
+
+# Behaviour under failure
+
+- Evaluators: resolving new names requires four of seven. Below that, only names whose index is cached are resolved.
+- Validators: in a committee of four, the failure of one is tolerated. The failure of two stops the finalization of changes and, after 60 seconds, clients reject the state because of its age.
+- Replicas: the client replaces a replica that fails or supplies an invalid answer.
+
+The consequences of compromising each part are given in [Security](page:seguranca#consequences-of-compromise).
+
+# Integration with applications
+
+Applications use DNS. The `ordns stub` program answers DNS queries on the local machine, with local verification. The bridge (`ordns bridge`) serves the resolvers of a network; in that case verification is done by the bridge, whose operator the users must trust. See [DNS integration](page:adotar).

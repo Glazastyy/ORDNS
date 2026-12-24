@@ -1,3 +1,22 @@
+A rede tem duas partes. A hierarquia distribui a autoridade entre a raiz, os domínios de topo e os titulares, e cada zona é publicada nos servidores do titular. O estado replicado contém a zona raiz e os escopos do [modo opaco](page:modo-opaco), e é mantido por consenso.
+
+# Hierarquia de zonas
+
+    governança ──assina──▶ zona raiz ──▶ validadores finalizam ──▶ réplicas
+                                │ delegação
+                                ▼
+                     domínio de topo ──▶ servidores do domínio de topo
+                                │ delegação
+                                ▼
+                           titular ──▶ servidores do titular
+                                │ delegação             │ zona assinada
+                                ▼                       ▼
+                          subdomínio            resolvedores públicos
+
+A raiz atende a relação de domínios de topo, e as alterações das zonas não passam por ela. A carga dos validadores depende, portanto, do número de alterações na lista de domínios de topo. As estruturas estão em [Hierarquia](page:hierarquia).
+
+As seções seguintes tratam do estado replicado.
+
 # Separação de funções
 
 O sistema distingue três funções que no DNS costumam ficar com o mesmo operador:
@@ -26,12 +45,13 @@ A unidade do plano de distribuição é o objeto, correspondente a um nome. Os c
 
 # Papéis
 
-As atribuições de cada papel estão em [Funcionamento](page:como-funciona#participantes). Uma organização pode exercer mais de um papel, observadas três restrições: os avaliadores devem ser independentes entre si, os validadores também, e o relay e o gateway de uma mesma consulta não podem ter o mesmo operador. A operação de réplicas é aberta e não requer admissão.
+As atribuições de cada papel estão em [Funcionamento](page:modo-opaco#participantes). Uma organização pode exercer mais de um papel, observadas três restrições: os avaliadores devem ser independentes entre si, os validadores também, e o relay e o gateway de uma mesma consulta não podem ter o mesmo operador. A operação de réplicas é aberta e não requer admissão.
 
 # Estado replicado
 
 Cada réplica mantém integralmente:
 
+- zona raiz: domínios de topo e respectivas delegações;
 - registros: mapa de índice para envelope cifrado;
 - marcadores gastos: valores que impedem o uso repetido de uma unidade de cota;
 - revogações: identificadores de credenciais revogadas;
@@ -43,7 +63,7 @@ Os mapas são árvores de Merkle esparsas de 256 níveis, nas quais as subárvor
 
 # Checkpoints
 
-O checkpoint de uma altura contém a identidade da rede, a altura, o resumo do checkpoint anterior, o instante, o resumo da configuração, a geração da chave global, as raízes dos mapas, a raiz do histórico e o resumo das alterações. É válido com assinaturas de mais de dois terços dos validadores (3 de 4 no perfil de laboratório).
+O checkpoint de uma altura contém a identidade da rede, a altura, o resumo do checkpoint anterior, o instante, o resumo da configuração, a geração da chave global, as raízes dos mapas, inclusive o da zona raiz, a raiz do histórico e o resumo das alterações. É válido com assinaturas de mais de dois terços dos validadores (3 de 4 no perfil de laboratório).
 
 O arquivo inicial da rede e um checkpoint válido bastam para verificar a resposta de qualquer réplica.
 
@@ -93,7 +113,9 @@ Os clientes verificam a sequência de manifestos desde o gênese, o que lhes per
 
 # Escala
 
-O estado da versão 0.1 é único, sem particionamento. Dessa opção decorrem os limites a seguir.
+As zonas da hierarquia são independentes entre si e podem ficar em servidores distintos. Mudar um nome em uma zona de 100 mil nomes levou menos de 1 ms de processamento; zonas maiores não foram medidas.
+
+O restante da seção se refere ao modo opaco. O estado da versão 0.1 é único, sem particionamento. Dessa opção decorrem os limites a seguir.
 
 O limite de 16 publicações por altura, com alturas a cada 5 segundos, equivale a 3,2 publicações por segundo, ou 1,9 milhão por semana. Como o prazo máximo de um registro é de 7 dias, esse é também o número aproximado de nomes que uma rede com os parâmetros padrão consegue manter. O limite por altura é configurável e está condicionado ao tempo de verificação das provas.
 
