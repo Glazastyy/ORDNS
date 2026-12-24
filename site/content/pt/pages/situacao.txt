@@ -1,4 +1,4 @@
-Versão 0.1, experimental.
+Versão 0.1, experimental. O código-fonte e os vetores de teste estão no [GitHub](https://github.com/Glazastyy/ORDNS).
 
 # Implementação
 
@@ -27,7 +27,6 @@ Todos os testes foram executados em uma única máquina, com rede local ou emula
 - Zonas com mais de 100 mil nomes.
 - Suporte a módulos de segurança em hardware.
 - Cliente nativo para navegadores e dispositivos móveis.
-- Publicação do código-fonte.
 
 # Etapas previstas
 
@@ -36,8 +35,7 @@ As etapas estão em ordem de execução, sem datas definidas.
 1. Piloto da hierarquia em servidores geograficamente distribuídos.
 2. Geração de provas em GPU, redução da relação provada e tratamento da concorrência entre provas e revogações.
 3. Revisão externa da especificação.
-4. Publicação do código-fonte e dos vetores de teste.
-5. Auditoria do código.
+4. Auditoria do código.
 
 O uso em produção será avaliado após a última etapa.
 
@@ -47,4 +45,4 @@ O projeto será revisto caso se encontre falha não corrigível na construção 
 
 # Contribuições
 
-São de interesse imediato a análise crítica do modelo de adversário e da construção com limiar, a análise dos metadados expostos e a avaliação de administradores de DNS sobre os requisitos de operação.
+São de interesse imediato a análise crítica do modelo de adversário e da construção com limiar, a análise dos metadados expostos e a avaliação de administradores de DNS sobre os requisitos de operação. As contribuições são recebidas no [repositório](https://github.com/Glazastyy/ORDNS), em português ou inglês.

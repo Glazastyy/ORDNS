@@ -2,15 +2,16 @@ Procedure for running a complete network on one computer and walking the hierarc
 
 # Requirements
 
-- Access to the repository. The source code is not yet public.
 - A recent stable version of Rust and a C compiler.
 
 The procedure uses laboratory proofs, which can be forged and are intended for tests only.
 
 # Compilation
 
-In the source directory:
+The source code is on [GitHub](https://github.com/Glazastyy/ORDNS), under the MIT licence.
 
+    git clone https://github.com/Glazastyy/ORDNS
+    cd ORDNS
     cargo build --release -p ordns-node
     export PATH="$PWD/target/release:$PATH"
     export ORDNS_INSECURE_LAB_PROOFS=true

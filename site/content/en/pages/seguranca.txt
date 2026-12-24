@@ -102,4 +102,4 @@ The cryptographic primitives come from public libraries. The dependencies of ver
 
 # Reporting vulnerabilities
 
-Vulnerabilities must be reported privately to the maintainers of the repository, with steps to reproduce them, before any disclosure.
+Vulnerabilities must be reported privately to the maintainers, through the [form of the repository](https://github.com/Glazastyy/ORDNS/security/advisories/new), with steps to reproduce them, before any disclosure.

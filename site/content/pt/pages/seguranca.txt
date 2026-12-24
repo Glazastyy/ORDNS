@@ -102,4 +102,4 @@ As primitivas criptográficas provêm de bibliotecas públicas. As dependências
 
 # Comunicação de vulnerabilidades
 
-Vulnerabilidades devem ser comunicadas de forma reservada aos mantenedores do repositório, com os passos para reprodução, antes de qualquer divulgação.
+Vulnerabilidades devem ser comunicadas de forma reservada aos mantenedores, pelo [formulário do repositório](https://github.com/Glazastyy/ORDNS/security/advisories/new), com os passos para reprodução, antes de qualquer divulgação.

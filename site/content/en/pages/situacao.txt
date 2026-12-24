@@ -1,4 +1,4 @@
-Version 0.1, experimental.
+Version 0.1, experimental. The source code and the test vectors are on [GitHub](https://github.com/Glazastyy/ORDNS).
 
 # Implementation
 
@@ -27,7 +27,6 @@ All tests were run on a single machine, with a local or emulated network.
 - Zones with more than 100 thousand names.
 - Support for hardware security modules.
 - Native client for browsers and mobile devices.
-- Publication of the source code.
 
 # Planned steps
 
@@ -36,8 +35,7 @@ The steps are in order of execution, without set dates.
 1. Pilot of the hierarchy on geographically distributed servers.
 2. Proof generation on a GPU, reduction of the proven relation and handling of the concurrency between proofs and revocations.
 3. External review of the specification.
-4. Publication of the source code and the test vectors.
-5. Code audit.
+4. Code audit.
 
 Production use will be evaluated after the last step.
 
@@ -47,4 +45,4 @@ The project will be revised if a flaw that cannot be corrected is found in the t
 
 # Contributions
 
-Of immediate interest are critical analysis of the adversary model and of the threshold construction, analysis of the exposed metadata and assessment by DNS administrators of the operational requirements.
+Of immediate interest are critical analysis of the adversary model and of the threshold construction, analysis of the exposed metadata and assessment by DNS administrators of the operational requirements. Contributions are received in the [repository](https://github.com/Glazastyy/ORDNS), in English or Portuguese.

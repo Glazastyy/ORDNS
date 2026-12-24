@@ -2,15 +2,16 @@ Procedimento para executar uma rede completa em um computador e percorrer a hier
 
 # Requisitos
 
-- Acesso ao repositório. O código-fonte ainda não é público.
 - Rust estável em versão recente e um compilador C.
 
 O procedimento usa provas de laboratório, que podem ser forjadas e se destinam somente a testes.
 
 # Compilação
 
-No diretório do código-fonte:
+O código-fonte está no [GitHub](https://github.com/Glazastyy/ORDNS), sob licença MIT.
 
+    git clone https://github.com/Glazastyy/ORDNS
+    cd ORDNS
     cargo build --release -p ordns-node
     export PATH="$PWD/target/release:$PATH"
     export ORDNS_INSECURE_LAB_PROOFS=true
