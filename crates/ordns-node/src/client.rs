@@ -143,12 +143,34 @@ pub enum Answer {
     },
 }
 
+/// Whether a question about `rtype` goes on where this set points.
+pub(crate) fn leads_on(s: &RRset, rtype: RrType) -> bool {
+    s.rtype == RrType::CNAME || s.rtype == RrType::ALIAS && rtype.is_address()
+}
+
+/// What an ALIAS leads to becomes the name's own: whoever asks sees addresses
+/// at that name, and nothing of the way to them. A way that has not come to
+/// its end (`found` is false) leaves nothing. Says if there was an ALIAS.
+pub(crate) fn flatten(steps: &mut Vec<(Name, RRset)>, rtype: RrType, found: bool) -> bool {
+    let first = steps.iter().position(|(_, s)| s.rtype == RrType::ALIAS);
+    let Some(i) = first.filter(|_| rtype.is_address()) else { return false };
+    let mut rest = steps.split_off(i);
+    let ttl = rest.iter().map(|(_, s)| s.ttl).min().unwrap_or(0);
+    let last = rest.pop().filter(|_| found);
+    if let Some((owner, (_, s))) = last.and_then(|l| Some((rest.into_iter().next()?.0, l))) {
+        steps.push((owner, RRset { ttl, ..s }));
+    }
+    true
+}
+
 #[derive(Clone, Debug)]
 pub struct Resolution {
     pub answer: Answer,
     /// The oldest checkpoint that any part of the answer was read at.
     pub checkpoint: CheckpointBody,
     pub basis: Basis,
+    /// Where the last alias points, if that was not to be looked up here.
+    pub onward: Option<Name>,
 }
 
 /// What an answer rests on: while all of it holds, so does the answer. This
@@ -167,7 +189,7 @@ pub struct Basis {
 }
 
 impl Basis {
-    fn merge(&mut self, o: Basis) {
+    pub(crate) fn merge(&mut self, o: Basis) {
         self.objects.extend(o.objects);
         self.credentials.extend(o.credentials);
         self.until = self.until.min(o.until);
@@ -1077,6 +1099,32 @@ impl Client {
     }
 
     pub async fn resolve(&self, name: &Name, rtype: RrType) -> Result<Resolution> {
+        let mut r = self.follow(name, rtype, |_| true).await?;
+        r.answer = match r.answer {
+            Answer::Found { mut rrsets } => {
+                flatten(&mut rrsets, rtype, true);
+                Answer::Found { rrsets }
+            }
+            Answer::NoData { mut aliases } => {
+                flatten(&mut aliases, rtype, false);
+                Answer::NoData { aliases }
+            }
+            Answer::NxDomain { mut aliases } => match flatten(&mut aliases, rtype, false) {
+                true => Answer::NoData { aliases },
+                false => Answer::NxDomain { aliases },
+            },
+        };
+        Ok(r)
+    }
+
+    /// Follows aliases for as long as they point to names `inside`, and
+    /// returns every step.
+    pub(crate) async fn follow(
+        &self,
+        name: &Name,
+        rtype: RrType,
+        inside: impl Fn(&Name) -> bool,
+    ) -> Result<Resolution> {
         let (mut name, mut chain) = (name.clone(), Vec::<(Name, RRset)>::new());
         let mut sofar: Option<(Arc<Checkpoint>, Basis)> = None;
         loop {
@@ -1089,25 +1137,30 @@ impl Client {
                 }
             };
             let left = basis.until.saturating_sub(now());
-            let done = |answer| Ok(Resolution { answer, checkpoint: cp.body.clone(), basis: basis.clone() });
+            let done = |answer, onward| {
+                Ok(Resolution { answer, checkpoint: cp.body.clone(), basis: basis.clone(), onward })
+            };
             let Some(r) = l.record else {
-                return done(Answer::NxDomain { aliases: chain });
+                return done(Answer::NxDomain { aliases: chain }, None);
             };
             let clamp = |x: &RRset| RRset { ttl: x.ttl.min(left), ..x.clone() };
             if let Some(x) = r.rrsets.iter().find(|x| x.rtype == rtype) {
                 chain.push((name, clamp(x)));
-                return done(Answer::Found { rrsets: chain });
+                return done(Answer::Found { rrsets: chain }, None);
             }
-            let Some(x) = r.rrsets.iter().find(|x| x.rtype == RrType::CNAME) else {
-                return done(Answer::NoData { aliases: chain });
+            let Some(x) = r.rrsets.iter().find(|x| leads_on(x, rtype)) else {
+                return done(Answer::NoData { aliases: chain }, None);
             };
             let target = x.values[0].target().expect("validated record");
             chain.push((name, clamp(x)));
             if chain.iter().any(|(n, _)| *n == target) {
-                return Err(Error::CorruptRecord("CNAME loop".into()));
+                return Err(Error::CorruptRecord("alias loop".into()));
             }
             if chain.len() > MAX_CNAME {
-                return Err(Error::CorruptRecord("CNAME chain too long".into()));
+                return Err(Error::CorruptRecord("chain of aliases too long".into()));
+            }
+            if !inside(&target) {
+                return done(Answer::NoData { aliases: chain }, Some(target));
             }
             name = target;
             sofar = Some((cp, basis));

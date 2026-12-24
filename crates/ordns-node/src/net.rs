@@ -53,7 +53,7 @@ impl Identity {
 /// The lab profile uses the suite of the paper, which has no post-quantum key
 /// exchange; hence the deprecation notice in recent rustls versions.
 #[allow(deprecated)]
-fn provider() -> CryptoProvider {
+pub(crate) fn provider() -> CryptoProvider {
     ring::default_provider()
 }
 

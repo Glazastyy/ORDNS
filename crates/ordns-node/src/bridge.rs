@@ -6,6 +6,7 @@
 
 use crate::client::{Client, Options};
 use crate::config::Directory;
+use crate::doors::Doors;
 use crate::node::Node;
 use crate::resolver::Resolver;
 use crate::stub::{Front, FrontOptions};
@@ -48,13 +49,17 @@ impl Bridge {
     /// longer is, the answer is SERVFAIL in the scopes that it replicates.
     /// The hierarchy goes on with the delegations known.
     pub async fn serve(&self, listen: SocketAddr) -> Result<()> {
+        self.open_doors(&Doors::plain(listen)).await
+    }
+
+    pub async fn open_doors(&self, doors: &Doors) -> Result<()> {
         let wait = async {
             self.ready().await?;
             info!(height = self.node.state().height(), "replica is up to date");
             std::future::pending().await
         };
         tokio::select! {
-            r = self.front.clone().serve(listen) => r,
+            r = self.front.clone().open(doors) => r,
             r = wait => r,
         }
     }
@@ -172,8 +177,8 @@ mod tests {
         for v4 in [true, false] {
             let ip = if v4 { "192.0.2.1" } else { "2001:db8::1" };
             for s in Server::value_variants() {
-                let t = snippet(*s, SocketAddr::new(ip.parse().unwrap(), 5300), &scopes);
-                for part in ["example", "xn--bcher-kva.test", ip, "5300"] {
+                let t = snippet(*s, SocketAddr::new(ip.parse().unwrap(), crate::ports::DNS), &scopes);
+                for part in ["example", "xn--bcher-kva.test", ip, "5853"] {
                     assert!(t.contains(part), "{s:?} lacks {part}:\n{t}");
                 }
             }

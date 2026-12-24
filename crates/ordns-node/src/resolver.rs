@@ -8,7 +8,7 @@
 //! with the keys they named, until somebody shows a newer version.
 
 use crate::cache::Clock;
-use crate::client::{shuffled, Client, Privacy, MAX_CNAME};
+use crate::client::{flatten, leads_on, shuffled, Answer, Basis, Client, Privacy, MAX_CNAME};
 use crate::config::{hex32, write_file};
 use crate::domain::{Commit, Domain};
 use crate::msg::{Request, *};
@@ -376,8 +376,38 @@ pub struct Outcome {
     pub stale: bool,
     /// The versions of the zones that said so.
     pub seen: Vec<Seen>,
+    /// The replicated state that said so, for names outside the hierarchy,
+    /// and the scope they are in.
+    pub basis: Option<(CheckpointBody, Basis)>,
+    pub scope: Name0,
 }
 type Name0 = Option<Name>;
+
+impl Outcome {
+    /// Goes on with what the last alias led to.
+    fn extend(&mut self, next: Outcome, rtype: RrType) {
+        let aliased = rtype.is_address() && self.answer.iter().any(|(_, s)| s.rtype == RrType::ALIAS);
+        // Where an ALIAS leads nowhere, its own zone says so.
+        if next.found || !aliased {
+            (self.zone, self.soa, self.serial) = (next.zone, next.soa, next.serial);
+            (self.scope, self.nxdomain) = (next.scope, next.nxdomain);
+        }
+        self.found = next.found;
+        self.legacy = next.legacy;
+        self.answer.extend(next.answer);
+        self.until = self.until.min(next.until);
+        self.deadline = self.deadline.min(next.deadline);
+        self.stale |= next.stale;
+        self.seen.extend(next.seen);
+        self.basis = match (self.basis.take(), next.basis) {
+            (Some((c, mut b)), Some((d, o))) => {
+                b.merge(o);
+                Some((if c.height <= d.height { c } else { d }, b))
+            }
+            (a, b) => a.or(b),
+        };
+    }
+}
 
 enum Next {
     Done,
@@ -390,6 +420,8 @@ struct Walk<'a> {
     rtype: RrType,
     now: u64,
     out: Outcome,
+    /// The zone of the first ALIAS, which answers if that leads nowhere.
+    aliased: Option<(Delegation, Name)>,
 }
 
 /// A name of a zone, looked at only if it matters.
@@ -405,16 +437,22 @@ impl Walk<'_> {
         let mut seen = vec![];
         for _ in 0..=MAX_CNAME {
             match self.follow(&name).await? {
-                Next::Done => return Ok(self.out),
+                Next::Done => {
+                    if let Some((d, apex)) = self.aliased.take().filter(|_| !self.out.found) {
+                        self.out.nxdomain = false;
+                        self.negative(&d, &apex).await?;
+                    }
+                    return Ok(self.out);
+                }
                 Next::Alias(to) => {
                     seen.push(std::mem::replace(&mut name, to));
                     if seen.contains(&name) {
-                        return Err(Error::CorruptRecord("CNAME loop".into()));
+                        return Err(Error::CorruptRecord("alias loop".into()));
                     }
                 }
             }
         }
-        Err(Error::CorruptRecord("CNAME chain too long".into()))
+        Err(Error::CorruptRecord("chain of aliases too long".into()))
     }
 
     async fn look(&self, d: &Delegation, names: Vec<Name>) -> Result<Vec<Found>> {
@@ -550,9 +588,12 @@ impl Walk<'_> {
             self.out.found = true;
             return Ok(Next::Done);
         }
-        if let Some(s) = sets.iter().find(|s| s.rtype == RrType::CNAME) {
+        if let Some(s) = sets.iter().find(|s| leads_on(s, self.rtype)) {
             self.out.answer.push((name.clone(), s.clone()));
-            return Ok(Next::Alias(s.values[0].target().expect("CNAME")));
+            if s.rtype == RrType::ALIAS && self.aliased.is_none() {
+                self.aliased = Some((d.clone(), apex.clone()));
+            }
+            return Ok(Next::Alias(s.values[0].target().expect("alias")));
         }
         self.negative(d, apex).await
     }
@@ -958,10 +999,73 @@ impl Resolver {
     async fn replay(&self, src: &dyn Source, root: &Root, name: &Name, rtype: RrType) -> Result<Outcome> {
         let t = now();
         let out = Outcome { until: t + RECHECK, deadline: u64::MAX, ..Outcome::default() };
-        Walk { src, root, rtype, now: t, out }.run(name).await
+        Walk { src, root, rtype, now: t, out, aliased: None }.run(name).await
     }
 
+    /// Follows aliases wherever they lead, in the hierarchy or outside it,
+    /// up to where conventional DNS goes on. There, the last of the answer is
+    /// the alias that led to it.
     pub async fn resolve(&self, name: &Name, rtype: RrType) -> Result<Outcome> {
+        let root = self.root(false).await?;
+        let mut out = match root.opaque(name) {
+            true => self.outside(&root, name, rtype).await?,
+            false => self.within(name, rtype).await?,
+        };
+        let mut seen = vec![name.clone()];
+        while let Some(to) = out.legacy.clone() {
+            let next = match (root.flat(&to), out.basis.is_some() && root.find(&to).is_some()) {
+                _ if seen.last() == Some(&to) => break,
+                (Some(_), _) => self.outside(&root, &to, rtype).await?,
+                // The hierarchy itself has said that it goes no further.
+                (None, true) if out.zone.is_none() => self.within(&to, rtype).await?,
+                _ => break,
+            };
+            if seen.contains(&to) {
+                return Err(Error::CorruptRecord("alias loop".into()));
+            }
+            if seen.len() > MAX_CNAME {
+                return Err(Error::CorruptRecord("chain of aliases too long".into()));
+            }
+            seen.push(to);
+            out.extend(next, rtype);
+        }
+        if out.legacy.is_none() {
+            flatten(&mut out.answer, rtype, out.found);
+        } else if let Some(i) = out.answer.iter().position(|(_, s)| s.rtype == RrType::ALIAS) {
+            let ttl = out.answer[i..].iter().map(|(_, s)| s.ttl).min();
+            out.answer.truncate(i + 1);
+            out.answer[i].1.ttl = ttl.unwrap_or(0);
+        }
+        Ok(out)
+    }
+
+    /// Resolves outside the hierarchy, until an alias leaves that.
+    async fn outside(&self, root: &Root, name: &Name, rtype: RrType) -> Result<Outcome> {
+        let r = self.client.follow(name, rtype, |n| root.opaque(n)).await?;
+        let (found, nx, answer) = match r.answer {
+            Answer::Found { rrsets } => (true, false, rrsets),
+            Answer::NoData { aliases } => (false, false, aliases),
+            Answer::NxDomain { aliases } => (false, true, aliases),
+        };
+        let last = answer.last().and_then(|(_, s)| s.values[0].target()).unwrap_or_else(|| name.clone());
+        let alias = answer.iter().find(|(_, s)| s.rtype == RrType::ALIAS && rtype.is_address());
+        let scope = root.flat(alias.map_or(&last, |a| &a.0)).cloned();
+        Ok(Outcome {
+            found,
+            // The scope itself exists, or nothing below it could.
+            nxdomain: nx && alias.is_none() && scope.as_ref() != Some(&last),
+            until: r.basis.until,
+            deadline: r.basis.until,
+            basis: Some((r.checkpoint, r.basis)),
+            legacy: r.onward,
+            scope,
+            answer,
+            ..Outcome::default()
+        })
+    }
+
+    /// Resolves in the hierarchy, until an alias leaves that.
+    async fn within(&self, name: &Name, rtype: RrType) -> Result<Outcome> {
         let c = &self.client;
         if c.opts.via || c.route.is_some() {
             return self.resolve_via(name, rtype).await;
@@ -1132,7 +1236,10 @@ impl Resolver {
     /// server at once, for as long as the resolver exists. So a change is
     /// noticed within seconds, whatever the TTL.
     pub async fn watch(me: Weak<Self>) {
-        me.upgrade().iter().for_each(|r| r.watched.store(true, Relaxed));
+        // Once is enough, whoever else asks for it.
+        if me.upgrade().is_none_or(|r| r.watched.swap(true, Relaxed)) {
+            return;
+        }
         loop {
             match me.upgrade() {
                 Some(r) => r.look_for_news().await,
@@ -1737,9 +1844,9 @@ impl Source for Live<'_> {
 
 /// Fingerprint and address in the form that people exchange.
 pub fn parse_peer(s: &str) -> anyhow::Result<Peer> {
-    let (addr, cert) = s.split_once('#').context("expected `ADDRESS:PORT#CERTIFICATE_SHA256`")?;
+    let (addr, cert) = s.split_once('#').context("expected `ADDRESS[:PORT]#CERTIFICATE_SHA256`")?;
     hex32(cert)?;
-    Ok(Peer { addr: addr.parse()?, cert_sha256: cert.into() })
+    Ok(Peer { addr: crate::ports::node(addr).map_err(anyhow::Error::msg)?, cert_sha256: cert.into() })
 }
 
 const _: () = assert!(MAX_GET >= 16);

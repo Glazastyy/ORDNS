@@ -35,7 +35,10 @@ start own.log "$ordns" node own.json
 SECRET=$(head -c 32 /dev/urandom | base64)
 echo "hmac-sha256:xfer:$SECRET" > xfer.key
 zone() { printf '$TTL 60\n@ SOA ns admin %s 60 60 600 60\n@ NS ns\nns A 192.0.2.53\nwww A %s\nmail A 192.0.2.25\n@ MX 10 mail\n%s\n' "$1" "$2" "${3:-}"; }
-zone 1 192.0.2.10 'velho A 192.0.2.99' > empresa.zone; zone 1 192.0.2.77 > legado.zone
+# An ALIAS of www.empresa.example at the apex, in the notation for types that
+# BIND does not know (RFC 3597). Only ORDNS makes addresses of it.
+ALIAS='@ TYPE65401 \# 21 0377777707656d7072657361076578616d706c6500'
+zone 1 192.0.2.10 "velho A 192.0.2.99"$'\n'"$ALIAS" > empresa.zone; zone 1 192.0.2.77 > legado.zone
 cat > primary.conf <<C
 options { directory "$PWD"; listen-on port 5399 { 127.0.0.1; }; listen-on-v6 { none; }; pid-file none;
   session-keyfile "$PWD/session.key"; recursion no; dnssec-validation no; notify explicit; notify-delay 0; };
@@ -52,8 +55,16 @@ until "$ordns" status > /dev/null 2>&1; do sleep 0.3; done
 if "$ordns" zone sync zone.json --from 127.0.0.1:5399 2> err; then echo "FAILED: transfer without the key"; exit 1; fi
 start sync.log "$ordns" zone sync zone.json --from 127.0.0.1:5399 --tsig xfer.key \
   --every 3600 --notify 127.0.0.1:5398
-start bridge.log "$ordns" bridge --listen 127.0.0.1:5300 --db bridge.redb --max-ttl 2 --state bridge.state; bridge=$last
-until_is "bridge" "192.0.2.10 " short 5300 www.empresa.example
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 -subj /CN=dns.test \
+  -addext subjectAltName=DNS:dns.test -keyout tls.key -out tls.pem 2> /dev/null
+start bridge.log "$ordns" bridge --dns --dot 127.0.0.1:5408 --doh 127.0.0.1:5409 --doh-proxy \
+  --cert tls.pem --key tls.key --db bridge.redb --max-ttl 2 --state bridge.state; bridge=$last
+until_is "bridge" "192.0.2.10 " short 5853 www.empresa.example
+encrypted() { dig +time=5 +tries=1 @127.0.0.1 "$@" www.empresa.example A +short 2>&1; }
+until_is "DNS over TLS" 192.0.2.10 encrypted -p 5408 +tls +tls-ca="$PWD/tls.pem" +tls-hostname=dns.test
+until_is "DNS over HTTPS" 192.0.2.10 encrypted -p 5409 +https +tls-ca="$PWD/tls.pem" +tls-hostname=dns.test
+until_is "DNS over HTTP, as from a proxy" 192.0.2.10 encrypted -p 7853 +http-plain
+echo "one bridge, in the clear and encrypted: ok"
 
 ran=() skipped=()
 have() { if command -v "$1" > /dev/null; then return 0; fi; skipped+=("$1"); return 1; }
@@ -130,14 +141,15 @@ if [ -n "${coredns:-}" ]; then
   { "$ordns" connect coredns | sed 's/:53 {/:5406 {/'
     printf 'legado.corp:5406 {\n    forward . 127.0.0.1:5399\n}\n'; } > Corefile
   start coredns.log "$coredns" -conf Corefile; ran+=(coredns:5406)
-  printf '.:5407 {\n    cache\n    ordns 127.0.0.1:5300\n    forward . 127.0.0.1:5399\n}\n' > Corefile.plugin
+  printf '.:5407 {\n    cache\n    ordns 127.0.0.1:5853\n    forward . 127.0.0.1:5399\n}\n' > Corefile.plugin
   start coredns-plugin.log "$coredns" -conf Corefile.plugin; ran+=(coredns-plugin:5407)
 else skipped+=(coredns); fi
 
 for r in "${ran[@]}"; do
   p=${r#*:}
   until_is "$r: migrated name" "192.0.2.10 " short "$p" www.empresa.example
-  until_is "$r: MX" "10 " short "$p" empresa.example MX
+  until_is "$r: ALIAS at the apex" "192.0.2.10 " short "$p" empresa.example
+  until_is "$r: MX beside it" "10 " short "$p" empresa.example MX
   until_is "$r: absence" NXDOMAIN code "$p" nada.empresa.example
   until_is "$r: name about to go" "192.0.2.99 " short "$p" velho.empresa.example
   until_is "$r: other zone" "192.0.2.77 " short "$p" www.legado.corp
@@ -145,10 +157,11 @@ done
 echo "resolution: ok"
 
 # Edited where it always was; NOTIFY does the rest.
-zone 2 192.0.2.11 > empresa.zone; kill -HUP "$primary"
+zone 2 192.0.2.11 "$ALIAS" > empresa.zone; kill -HUP "$primary"
 for r in "${ran[@]}"; do
   p=${r#*:}
   until_is "$r: changed name" "192.0.2.11 " short "$p" www.empresa.example
+  until_is "$r: changed target of an ALIAS" "192.0.2.11 " short "$p" empresa.example
   until_is "$r: deleted name" NXDOMAIN code "$p" velho.empresa.example
 done
 echo "update and deletion through NOTIFY: ok"
@@ -157,7 +170,7 @@ echo "update and deletion through NOTIFY: ok"
 # stands, for names seen and unseen, and after a restart of the bridge.
 kill "$net"; wait "$net" 2>/dev/null || true
 kill "$bridge"; wait "$bridge" 2>/dev/null || true
-start bridge2.log "$ordns" bridge --listen 127.0.0.1:5300 --db bridge.redb --max-ttl 2 --state bridge.state; bridge=$last
+start bridge2.log "$ordns" bridge --dns --db bridge.redb --max-ttl 2 --state bridge.state; bridge=$last
 zone 3 192.0.2.12 'tarde A 192.0.2.44' > empresa.zone; kill -HUP "$primary"
 for r in "${ran[@]}"; do
   p=${r#*:}

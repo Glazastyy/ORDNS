@@ -7,6 +7,7 @@ use crate::net::{serve, Caller, Identity, Peer};
 use crate::node::{Node, NodeService};
 use crate::resolver::Resolver;
 use crate::roles::*;
+use crate::stub::{Front, FrontOptions};
 use crate::zone::Registrar;
 use crate::zones::ZoneServer;
 use anyhow::{bail, Context, Result};
@@ -49,7 +50,7 @@ impl Default for Plan {
     fn default() -> Self {
         Plan {
             network_id: "orns-lab".into(),
-            base_port: 7400,
+            base_port: crate::ports::NODE,
             evaluators: 7,
             threshold: 4,
             validators: 4,
@@ -275,6 +276,7 @@ pub async fn start(cfg: &NodeConfig) -> Result<Running> {
     let mut evaluator = None;
     let mut tasks = vec![];
     let (mut kept, mut follow, mut zones) = (None, None, None);
+    let mut front = None;
     let service: Arc<dyn crate::net::Service> = match &cfg.role {
         Role::Evaluator { .. } => {
             let e = Arc::new(Evaluator::open(cfg, &network_id)?);
@@ -293,7 +295,13 @@ pub async fn start(cfg: &NodeConfig) -> Result<Running> {
                 ..Options::default()
             };
             let client = Arc::new(Client::new(dir.clone(), opts)?);
-            z.attach(Arc::new(Resolver::new(client, Some(&z))?));
+            let resolver = Arc::new(Resolver::new(client, Some(&z))?);
+            if let Some(d) = &role.dns {
+                d.doors.check(d.public)?;
+                let o = FrontOptions { legacy: d.legacy, public: d.public, ..FrontOptions::default() };
+                front = Some((Arc::new(Front::new(resolver.clone(), o)), d.doors.clone()));
+            }
+            z.attach(resolver);
             zones = Some(z.clone());
             Arc::new(z)
         }
@@ -345,6 +353,9 @@ pub async fn start(cfg: &NodeConfig) -> Result<Running> {
             z.run().await;
             Ok(())
         }));
+    }
+    if let Some((front, doors)) = front {
+        tasks.push(tokio::spawn(async move { front.open(&doors).await }));
     }
     if let Some(e) = evaluator {
         let opts = Options { insecure_lab_proofs: cfg.insecure_lab_proofs, ..Options::default() };

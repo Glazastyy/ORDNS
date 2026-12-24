@@ -19,7 +19,7 @@ Só os TLDs autorizados pela raiz do ORDNS e os escopos opacos passam por ele. T
 DNS comum:
 
 ```sh
-ordns bridge --listen 127.0.0.1:5300 --directory directory.json
+ordns bridge --directory directory.json        # em 127.0.0.1:5853; outra porta: --dns 127.0.0.1:PORTA
 ```
 
 **2. Gere a configuração** para o servidor que você usa e inclua-a na que já existe:
@@ -48,7 +48,7 @@ Em `plugins/coredns`. Descobre sozinho, na ponte, quais namespaces são do ORDNS
 
 ```
 .:53 {
-    ordns 127.0.0.1:5300
+    ordns 127.0.0.1:5853
     forward . 1.1.1.1
     cache
 }
@@ -74,7 +74,27 @@ para escutar fora do loopback).
 - **O resolvedor à frente ainda segue o TTL.** Unbound e Knot são configurados para não guardar cópia. BIND, PowerDNS e
   dnsmasq guardam, assim como o CoreDNS com `cache` diante de `forward`, e uma revogação só chega aos usuários quando a cópia vence. `--max-ttl 30` limita isso.
 - **Memória limitada:** `--answers` e `--names` fixam o tamanho; o menos usado sai primeiro.
-- `dig @127.0.0.1 -p 5300 CH TXT stats.ordns.` mostra acertos, buscas e falhas; `scopes.ordns.` mostra os escopos.
+- `dig @127.0.0.1 -p 5853 CH TXT stats.ordns.` mostra acertos, buscas e falhas; `scopes.ordns.` mostra os escopos.
+
+### Consultas cifradas: DoT, DoH e DoQ
+
+A mesma ponte pode atender aparelhos e navegadores diretamente, sem resolvedor à frente:
+
+```sh
+ordns bridge --dns --dot --doh --cert /etc/letsencrypt/live/dns.exemplo/fullchain.pem \
+  --key /etc/letsencrypt/live/dns.exemplo/privkey.pem --legacy 9.9.9.9
+```
+
+- Cada opção liga um caminho, na porta padrão (853 para DoT, 443 para DoH, 853/UDP para DoQ) ou na que você indicar, como em
+  `--dot 0.0.0.0:8853`. Se nenhuma for dada, só o DNS comum fica ligado, em 127.0.0.1:5853.
+- O endereço do DoH é `https://dns.exemplo/dns-query`, com HTTP/1.1 e HTTP/2. Quem observa a rede vê tráfego HTTPS para
+  aquele servidor, sem as perguntas nem as respostas, cujo tamanho é arredondado (RFC 8467).
+- **Atrás de nginx, Caddy ou outro proxy**, use `--doh-proxy`: ele atende HTTP sem TLS em 127.0.0.1:7853, e o proxy
+  fica com o certificado e a porta 443. No nginx: `location /dns-query { proxy_pass http://127.0.0.1:7853; }`.
+- O certificado é relido quando o arquivo muda. DoT, DoH e DoQ podem escutar em qualquer endereço; DNS comum e
+  `--doh-proxy` fora da própria máquina exigem `--public`.
+- Sem `--legacy`, nomes que não são do ORDNS recebem `REFUSED`. Com ele, um serviço aberto resolve qualquer nome para
+  qualquer pessoa: limite o acesso no firewall ou no proxy, porque a ponte não limita o ritmo por origem.
 
 ### Delegação pública
 
@@ -90,18 +110,19 @@ O servidor autoritativo atual continua sendo o lugar onde a zona é editada. Par
 ```sh
 ordns zone init empresa.json empresa.example --server meu.node.public    # uma vez; o dono de `example` delega (ver README)
 ordns zone sync empresa.json --from 192.0.2.53:53 --tsig chave.txt --dry-run
-ordns zone sync empresa.json --from 192.0.2.53:53 --tsig chave.txt --every 300 --notify 0.0.0.0:5353
+ordns zone sync empresa.json --from 192.0.2.53:53 --tsig chave.txt --every 300 --notify 0.0.0.0
 ```
 
 No servidor, basta permitir a transferência e o aviso. No BIND:
 
 ```
 key xfer { algorithm hmac-sha256; secret "..."; };      // chave.txt: hmac-sha256:xfer:...
-zone "empresa.example" { ...; allow-transfer { key xfer; }; also-notify { 198.51.100.7 port 5353; }; };
+zone "empresa.example" { ...; allow-transfer { key xfer; }; also-notify { 198.51.100.7 port 6853; }; };
 ```
 
 - Só a diferença é publicada, e a assinatura da zona é renovada sozinha antes de vencer.
-- **Todos os tipos de registro passam**, com curingas. Fica de fora, e é listado, o que não pertence à zona: nomes
+- **Todos os tipos de registro passam**, com curingas. O ALIAS do PowerDNS também, desde que o servidor não o expanda na
+  transferência; em servidores que não o conhecem, escreva-o como `TYPE65401`. Fica de fora, e é listado, o que não pertence à zona: nomes
   abaixo de uma delegação a terceiros, por exemplo.
 - Uma delegação NS comum é publicada como está, e a ponte a entrega ao resolvedor. Para que o subdomínio também seja
   verificado, delegue-o com `ordns zone delegate`.

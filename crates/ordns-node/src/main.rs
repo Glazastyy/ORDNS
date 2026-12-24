@@ -11,11 +11,13 @@ use ordns_core::tvoprf::EvaluatorSet;
 use ordns_core::types::*;
 use ordns_node::bridge;
 use ordns_node::ceremony::{self, Participant, Seat};
-use ordns_node::client::{Answer, Cache, Client, Options, Privacy};
+use ordns_node::client::{Cache, Client, Options, Privacy};
 use ordns_node::config::*;
 use ordns_node::devnet::{self, Plan};
+use ordns_node::doors::Doors;
 use ordns_node::msg::Receipt;
 use ordns_node::node::now;
+use ordns_node::ports;
 use ordns_node::resolver::Resolver;
 use ordns_node::setup::*;
 use ordns_node::stub::{Front, FrontOptions};
@@ -97,8 +99,10 @@ impl Net {
 
 #[derive(Args)]
 struct Bridge {
-    #[arg(long, default_value = "127.0.0.1:5300")]
-    listen: SocketAddr,
+    /// Those named are open, and no other. Without any, plain DNS is, on
+    /// 127.0.0.1:5853.
+    #[command(flatten)]
+    doors: Doors,
     /// Database of the replica; built up from the network if missing.
     #[arg(long, default_value = "bridge.redb")]
     db: PathBuf,
@@ -120,8 +124,9 @@ struct Bridge {
     /// Name servers to announce, if the parent zone delegates to bridges.
     #[arg(long, value_parser = |s: &str| Name::parse(s).map_err(|e| e.to_string()))]
     ns: Vec<Name>,
-    /// Resolver for names outside the migrated scopes. Off by default.
-    #[arg(long)]
+    /// Resolver for names outside the migrated scopes, and for what an ALIAS
+    /// points to there. Off by default.
+    #[arg(long, value_parser = ports::conventional)]
     legacy: Option<SocketAddr>,
     #[command(flatten)]
     net: Net,
@@ -141,10 +146,11 @@ enum Cmd {
         role: String,
         /// Secret node file; what others need goes to `<file>.public`.
         file: PathBuf,
-        #[arg(long)]
+        /// Without a port, it is 4853.
+        #[arg(long, value_parser = ports::node, default_value = "0.0.0.0")]
         listen: SocketAddr,
-        /// Address others can reach; defaults to `--listen`.
-        #[arg(long)]
+        /// Address others can reach; defaults to `--listen`, and to its port.
+        #[arg(long, value_parser = ports::same)]
         advertise: Option<SocketAddr>,
         #[arg(long, default_value = "directory.json")]
         directory: PathBuf,
@@ -201,12 +207,14 @@ enum Cmd {
         #[command(flatten)]
         net: Net,
     },
-    /// Serve conventional DNS on a loopback address.
+    /// Serve conventional DNS on a loopback address, or encrypted on any.
+    /// Without options, plain DNS on 127.0.0.1:5853.
     Stub {
-        #[arg(long, default_value = "127.0.0.1:5353")]
-        listen: SocketAddr,
-        /// Resolver for names outside the migrated scopes. Off by default.
-        #[arg(long)]
+        #[command(flatten)]
+        doors: Doors,
+        /// Resolver for names outside the migrated scopes, and for what an
+        /// ALIAS points to there. Off by default.
+        #[arg(long, value_parser = ports::conventional)]
         legacy: Option<SocketAddr>,
         #[command(flatten)]
         net: Net,
@@ -219,7 +227,7 @@ enum Cmd {
     Connect {
         server: bridge::Server,
         /// Address of the bridge.
-        #[arg(long, default_value = "127.0.0.1:5300")]
+        #[arg(long, value_parser = ports::dns, default_value = "127.0.0.1")]
         bridge: SocketAddr,
         #[command(flatten)]
         net: Net,
@@ -236,9 +244,9 @@ enum CeremonyCmd {
     /// Create this evaluator's seat; send `<seat>.public` to the others.
     Seat {
         seat: PathBuf,
-        #[arg(long)]
+        #[arg(long, value_parser = ports::node, default_value = "0.0.0.0")]
         listen: SocketAddr,
-        #[arg(long)]
+        #[arg(long, value_parser = ports::same)]
         advertise: Option<SocketAddr>,
     },
     /// Combine everyone's `.public` files, in evaluator order, into the plan
@@ -301,7 +309,7 @@ enum Devnet {
     Init {
         #[arg(long, default_value = "devnet")]
         dir: PathBuf,
-        #[arg(long, default_value_t = 7400)]
+        #[arg(long, default_value_t = ports::NODE)]
         base_port: u16,
         /// Top-level domain to create, with two servers.
         #[arg(long, default_value = "example")]
@@ -624,10 +632,11 @@ async fn ceremony_cmd(c: CeremonyCmd) -> Result<()> {
     match c {
         CeremonyCmd::Seat { seat, listen, advertise } => {
             fresh_file(&seat)?;
+            let advertise = ports::advertised(listen, advertise)?;
             let s = Seat::generate(listen)?;
             write_json(&seat, &s, true)?;
             let public = beside(&seat, "public");
-            write_json(&public, &s.participant(advertise.unwrap_or(listen))?, false)?;
+            write_json(&public, &s.participant(advertise)?, false)?;
             println!("send {} to the other participants", public.display());
         }
         CeremonyCmd::Plan { out, participants, network_id, threshold, generation, reshare } => {
@@ -875,7 +884,14 @@ async fn main() -> Result<()> {
         Cmd::Keygen { file } => println!("{}", hex::encode(new_key(&file)?.verifying_key().to_bytes())),
         Cmd::NodeInit { role, file, listen, advertise, directory, gateway, insecure_lab_proofs } => {
             let gateway = gateway.map(|p| read_json::<PublicNode>(&p)).transpose()?.map(|g| g.peer);
-            let n = create_node(&role, &file, listen, advertise.unwrap_or(listen), &directory, gateway)?;
+            let n = create_node(
+                &role,
+                &file,
+                listen,
+                ports::advertised(listen, advertise)?,
+                &directory,
+                gateway,
+            )?;
             NodeConfig::update(&file, |c| {
                 c.insecure_lab_proofs = insecure_lab_proofs;
                 Ok(insecure_lab_proofs)
@@ -897,37 +913,24 @@ async fn main() -> Result<()> {
         }
         Cmd::Resolve { name, rtype, net } => {
             let (r, name, t) = (net.resolver()?, Name::parse(&name)?, Instant::now());
-            if !r.root(false).await?.opaque(&name) {
-                let o = r.resolve(&name, rtype).await?;
-                print_sets(o.answer.iter().map(|(n, s)| (n, s)));
-                let status = match (&o.legacy, o.found, o.nxdomain) {
-                    (Some(n), ..) => format!("{n} is in conventional DNS"),
-                    (_, true, _) => "NOERROR".into(),
-                    (_, _, true) => "NXDOMAIN".into(),
-                    _ => "NODATA".into(),
-                };
-                let zone = o.zone.map_or(String::new(), |z| format!(", version {} of {z}", o.serial));
-                let stale = if o.stale { ", through delegations no longer renewed" } else { "" };
-                println!(";; {status}, verified{zone}{stale}, {:.0?}", t.elapsed());
-                return Ok(());
-            }
-            let r = r.client.resolve(&name, rtype).await?;
-            let (status, sets) = match &r.answer {
-                Answer::Found { rrsets } => ("NOERROR", rrsets),
-                Answer::NoData { aliases } => ("NODATA", aliases),
-                Answer::NxDomain { aliases } => ("NXDOMAIN", aliases),
+            let o = r.resolve(&name, rtype).await?;
+            print_sets(o.answer.iter().map(|(n, s)| (n, s)));
+            let status = match (&o.legacy, o.found, o.nxdomain) {
+                (Some(n), ..) => format!("{n} is in conventional DNS"),
+                (_, true, _) => "NOERROR".into(),
+                (_, _, true) => "NXDOMAIN".into(),
+                _ => "NODATA".into(),
             };
-            print_sets(sets.iter().map(|(n, s)| (n, s)));
-            println!(
-                ";; {status}, verified at height {} ({} s old), {:.0?}",
-                r.checkpoint.height,
-                now().saturating_sub(r.checkpoint.commit_time),
-                t.elapsed()
-            );
+            let zone = o.zone.map_or(String::new(), |z| format!(", version {} of {z}", o.serial));
+            let state = o.basis.map_or(String::new(), |(c, _)| {
+                format!(" at height {} ({} s old)", c.height, now().saturating_sub(c.commit_time))
+            });
+            let stale = if o.stale { ", through delegations no longer renewed" } else { "" };
+            println!(";; {status}, verified{state}{zone}{stale}, {:.0?}", t.elapsed());
         }
-        Cmd::Stub { listen, legacy, net } => {
+        Cmd::Stub { doors, legacy, net } => {
             Arc::new(Front::new(net.resolver()?, FrontOptions { legacy, ..FrontOptions::default() }))
-                .serve(listen)
+                .open(&doors.or_local())
                 .await?;
         }
         Cmd::Bridge(b) => {
@@ -941,7 +944,7 @@ async fn main() -> Result<()> {
             };
             let dir = read_json(&b.net.directory)?;
             let opts = Options { names: b.names, ..b.net.options() };
-            bridge::Bridge::open(dir, &b.db, opts, front)?.serve(b.listen).await?;
+            bridge::Bridge::open(dir, &b.db, opts, front)?.open_doors(&b.doors.or_local()).await?;
         }
         Cmd::Connect { server, bridge, net } => {
             let root = net.resolver()?.root(true).await?;

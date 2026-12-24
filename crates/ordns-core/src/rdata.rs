@@ -150,6 +150,8 @@ types! {
     IPN 264 "IPN" [U64]
     TA 32768 "TA" [U16, U8, U8, Hex]
     DLV 32769 "DLV" [U16, U8, U8, Hex]
+    // Not in the registry: private use, with the number that PowerDNS gave it.
+    ALIAS 65401 "ALIAS" [Name]
 }
 
 impl RrType {
@@ -162,7 +164,11 @@ impl RrType {
     fn fields(self) -> &'static [F] {
         self.entry().map_or(&[], |e| e.2)
     }
-    /// Every type of the registry that a zone may hold.
+    /// Whether an ALIAS stands in for it.
+    pub fn is_address(self) -> bool {
+        matches!(self, Self::A | Self::AAAA)
+    }
+    /// Every type of the registry that a zone may hold, and ALIAS.
     pub fn all() -> impl Iterator<Item = RrType> {
         TABLE.iter().map(|e| RrType(e.0))
     }
@@ -389,7 +395,7 @@ impl RData {
         RData { rtype: RrType::SOA, wire }
     }
 
-    /// The name that NS, CNAME, DNAME and PTR point to.
+    /// The name that NS, CNAME, DNAME, PTR and ALIAS point to.
     pub fn target(&self) -> Option<Name> {
         let single = self.rtype.fields() == [F::Name];
         single.then(|| Name::from_wire(&self.wire).expect("validated"))

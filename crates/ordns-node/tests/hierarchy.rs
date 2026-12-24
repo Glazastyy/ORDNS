@@ -4,7 +4,7 @@
 use ed25519_dalek::SigningKey;
 use ordns_core::hierarchy::*;
 use ordns_core::name::Name;
-use ordns_core::rdata::parse_zone;
+use ordns_core::rdata::{parse_record, parse_zone};
 use ordns_core::types::*;
 use ordns_node::client::*;
 use ordns_node::config::*;
@@ -271,6 +271,156 @@ async fn authority_flows_down_from_the_root() {
     assert!(ask(&r, "www.glazastov.net", RrType::A).await.nxdomain);
 }
 
+/// ALIAS copies the addresses of another name and nothing else, wherever that
+/// name is, and leaves the rest of its own name alone.
+#[tokio::test(flavor = "multi_thread")]
+async fn alias_brings_only_addresses() {
+    use hickory_proto::op::{Message, MessageType, OpCode, Query, ResponseCode};
+    use hickory_proto::rr::{self, RecordType};
+    use ordns_node::stub::{Front, FrontOptions};
+    let mut lab = Lab::new().await;
+    let mine = lab.server("mine", |r| r.open = true).await;
+    let text = "@ SOA ns1 hostmaster 7 3600 600 86400 30\n@ 300 ALIAS lb.b.net.\n@ MX 10 mail\n@ TXT \"v=1\"\n\
+        www CNAME @\ntwice ALIAS www\nvoid ALIAS nada.b.net.\nhalf ALIAS v4.b.net.\none ALIAS two\ntwo ALIAS one\n\
+        out 300 ALIAS www.example.org.\nout TXT here\nhid ALIAS a.empresa.example.\nchid CNAME nada.empresa.example.\n";
+    let d = lab.domain("a.net", vec![mine.clone()], text);
+    let text = "lb 60 CNAME v\nv 120 A 192.0.2.7\nv 120 AAAA 2001:db8::7\nv MX 10 other\nv TXT other\nv4 A 192.0.2.4\n";
+    let e = lab.domain("b.net", vec![mine], text);
+    lab.delegate(&d).await;
+    lab.delegate(&e).await;
+    let r = lab.resolver(Options::default());
+    all_ok(r.publish(&d, None).await);
+    all_ok(r.publish(&e, None).await);
+
+    let apex = n("a.net");
+    for via in [false, true] {
+        let r = lab.resolver(Options { via, ..Options::default() });
+        for t in [RrType::A, RrType::AAAA] {
+            let o = ask(&r, "a.net", t).await;
+            let [(owner, s)] = &o.answer[..] else { panic!("{:?}", o.answer) };
+            assert!(o.found && *owner == apex && s.rtype == t && s.ttl == 60, "{o:?}");
+        }
+        // The rest is its own, and nothing else is taken from the target.
+        let o = ask(&r, "a.net", RrType::MX).await;
+        assert_eq!(o.answer[0].1.values[0].to_string(), "10 mail.a.net.");
+        assert_eq!(ask(&r, "a.net", RrType::TXT).await.answer[0].1.values[0].to_string(), "\"v=1\"");
+        assert!(ask(&r, "a.net", RrType::SOA).await.found);
+        assert_eq!(ask(&r, "a.net", RrType::ALIAS).await.answer[0].1.rtype, RrType::ALIAS);
+        let o = ask(&r, "twice.a.net", RrType::MX).await;
+        assert!(!o.found && !o.nxdomain && o.answer.is_empty());
+        // A CNAME to it stays visible; one behind it does not.
+        let o = ask(&r, "www.a.net", RrType::A).await;
+        assert_eq!(o.answer.iter().map(|x| x.1.rtype).collect::<Vec<_>>(), [RrType::CNAME, RrType::A]);
+        assert_eq!(o.answer[1].0, apex);
+        let o = ask(&r, "twice.a.net", RrType::A).await;
+        assert_eq!(
+            (o.answer.len(), &o.answer[0].0, &o.answer[0].1.values[..]),
+            (1, &n("twice.a.net"), &[a(7)][..])
+        );
+        // The name exists, even if its target does not or has no such address.
+        for (name, t) in [("void.a.net", RrType::A), ("half.a.net", RrType::AAAA)] {
+            let o = ask(&r, name, t).await;
+            assert!(!o.found && !o.nxdomain && o.answer.is_empty(), "{name}: {o:?}");
+            assert!(o.zone == Some(apex.clone()) && o.soa.is_some());
+        }
+        assert!(r.resolve(&n("one.a.net"), RrType::A).await.is_err());
+        let o = ask(&r, "out.a.net", RrType::A).await;
+        assert_eq!((o.legacy, o.answer.len()), (Some(n("www.example.org")), 1));
+    }
+
+    // To existing software there are only addresses. Conventional DNS is
+    // asked for the target, and never for names that are ours.
+    let up = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let legacy = up.local_addr().unwrap();
+    let asked = Arc::new(std::sync::Mutex::new(vec![]));
+    let log = asked.clone();
+    tokio::spawn(async move {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        while let Ok((mut s, _)) = up.accept().await {
+            let mut b = vec![0; s.read_u16().await.unwrap() as usize];
+            s.read_exact(&mut b).await.unwrap();
+            let q = Message::from_vec(&b).unwrap();
+            log.lock().unwrap().push(q.queries[0].name().to_string());
+            let mut m = Message::response(q.id, OpCode::Query);
+            m.add_query(q.queries[0].clone());
+            let to = rr::Name::from_ascii("cdn.example.org.").unwrap();
+            let cname = rr::RData::CNAME(rr::rdata::CNAME(to.clone()));
+            m.add_answer(rr::Record::from_rdata(q.queries[0].name().clone(), 40, cname));
+            if q.queries[0].query_type() == RecordType::A {
+                m.add_answer(rr::Record::from_rdata(
+                    to,
+                    90,
+                    rr::RData::A(rr::rdata::A::new(198, 51, 100, 1)),
+                ));
+            }
+            let b = m.to_vec().unwrap();
+            s.write_all(&[&(b.len() as u16).to_be_bytes()[..], &b].concat()).await.unwrap();
+        }
+    });
+    let mut fronts = vec![];
+    for legacy in [Some(legacy), None] {
+        let listen: SocketAddr = ([127, 0, 0, 1], port()).into();
+        let f = Front::new(lab.resolver(Options::default()), FrontOptions { legacy, ..Default::default() });
+        tokio::spawn(Arc::new(f).serve(listen));
+        fronts.push(listen);
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let ask = |to: SocketAddr, name: &'static str, t: RecordType| async move {
+        let mut m = Message::new(7, MessageType::Query, OpCode::Query);
+        m.add_query(Query::query(rr::Name::from_ascii(name).unwrap(), t));
+        let s = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        s.send_to(&m.to_vec().unwrap(), to).await.unwrap();
+        let mut b = [0; 4096];
+        let l = tokio::time::timeout(Duration::from_secs(20), s.recv(&mut b)).await.unwrap().unwrap();
+        let m = Message::from_vec(&b[..l]).unwrap();
+        let v: Vec<_> = m.answers.iter().map(|a| (a.name.to_string(), a.ttl, a.data.to_string())).collect();
+        (m.response_code, v, m.authorities.len())
+    };
+    let ok = ResponseCode::NoError;
+    let one = |n: &str, ttl: u32, a: &str| vec![(n.to_string(), ttl, a.to_string())];
+    let (c, v, _) = ask(fronts[0], "a.net.", RecordType::A).await;
+    assert!(c == ok && v.len() == 1 && v[0].0 == "a.net." && v[0].2 == "192.0.2.7", "{v:?}");
+    assert_eq!(ask(fronts[0], "void.a.net.", RecordType::A).await, (ok, vec![], 1));
+    assert_eq!(
+        ask(fronts[0], "out.a.net.", RecordType::A).await,
+        (ok, one("out.a.net.", 40, "198.51.100.1"), 0)
+    );
+    assert_eq!(ask(fronts[0], "out.a.net.", RecordType::AAAA).await, (ok, vec![], 1));
+    assert_eq!(ask(fronts[0], "out.a.net.", RecordType::TXT).await.1.len(), 1);
+    assert_eq!(ask(fronts[1], "out.a.net.", RecordType::A).await.0, ResponseCode::ServFail);
+    // Names of the opaque mode are looked up there.
+    assert_eq!(ask(fronts[0], "hid.a.net.", RecordType::A).await, (ok, vec![], 1));
+    let (c, v, soa) = ask(fronts[0], "chid.a.net.", RecordType::A).await;
+    assert_eq!((c, v.len(), soa), (ResponseCode::NXDomain, 1, 1));
+    assert!(asked.lock().unwrap().iter().all(|n| n == "www.example.org."), "leaked to conventional DNS");
+}
+
+/// Neither beside the addresses it stands in for, nor twice.
+#[test]
+fn alias_and_addresses_exclude_each_other() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Peer { addr: ([127, 0, 0, 1], 1).into(), cert_sha256: "00".repeat(32) };
+    let (mut d, _) = Domain::create(&dir.path().join("z"), "x", &n("a.net"), vec![s], None).unwrap();
+    let target = |t: RrType, s: &str| parse_record(&format!("{t} 60 {s}")).unwrap().1;
+    let (alias, other) = (target(RrType::ALIAS, "b.net."), target(RrType::ALIAS, "c.net."));
+    let rrset = |v: &[&RData]| RRset {
+        rtype: v[0].rtype(),
+        ttl: 60,
+        values: v.iter().map(|v| (*v).clone()).collect(),
+    };
+    let txt = RData::txt(b"x");
+    for (sets, good) in [
+        (vec![rrset(&[&txt]), rrset(&[&alias])], true),
+        (vec![rrset(&[&a(1)]), rrset(&[&alias])], false),
+        (vec![rrset(&[&target(RrType::AAAA, "::1")]), rrset(&[&alias])], false),
+        (vec![rrset(&[&target(RrType::CNAME, "c.net.")]), rrset(&[&alias])], false),
+        (vec![rrset(&[&alias, &other])], false),
+    ] {
+        let r = d.commit(vec![(n("a.net"), Edit::Records(sets.clone()))]);
+        assert_eq!(r.is_ok(), good, "{sets:?}");
+    }
+}
+
 /// The servers of the root and of the top-level domain go away for good:
 /// their last word stands, and whoever is below goes on, updates included.
 #[tokio::test(flavor = "multi_thread")]
@@ -488,4 +638,171 @@ async fn copies_follow_their_zone() {
     }
     all_ok(r.publish(&d, None).await);
     assert!(!d.pending().unwrap());
+}
+
+/// One server gives the same answer in every way it can be asked, and only
+/// in those that its operator chose.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_server_opens_the_doors_its_operator_wants() {
+    use hickory_proto::op::{Edns, Message, MessageType, OpCode, Query, ResponseCode};
+    use hickory_proto::rr::{self, RecordType};
+    use ordns_node::config::DnsService;
+    use ordns_node::doors::Doors;
+    use rustls::pki_types::{CertificateDer, ServerName};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let mut lab = Lab::new().await;
+    let c = rcgen::generate_simple_self_signed(vec!["dns.test".into()]).unwrap();
+    let (cert, key) = (lab.path("cert.pem"), lab.path("key.pem"));
+    std::fs::write(&cert, c.cert.pem()).unwrap();
+    std::fs::write(&key, c.key_pair.serialize_pem()).unwrap();
+    let at = |p: u16| -> Option<SocketAddr> { Some(([127, 0, 0, 1], p).into()) };
+    let p: Vec<u16> = (0..4).map(|_| port()).collect();
+    let doors = Doors {
+        plain: at(p[0]),
+        dot: at(p[1]),
+        doh: at(p[2]),
+        doq: at(p[1]),
+        doh_proxy: at(p[3]),
+        cert: Some(cert),
+        key: Some(key),
+    };
+    let dns = DnsService { doors: doors.clone(), legacy: None, public: false };
+    let mine = lab
+        .server("mine", |r| {
+            r.open = true;
+            r.dns = Some(Box::new(dns));
+        })
+        .await;
+    let d = lab.domain("a.net", vec![mine], "www 300 A 192.0.2.7\n");
+    lab.delegate(&d).await;
+    all_ok(lab.resolver(Options::default()).publish(&d, None).await);
+
+    let query = |name: &str, id: u16| {
+        let mut m = Message::new(id, MessageType::Query, OpCode::Query);
+        m.add_query(Query::query(rr::Name::from_ascii(name).unwrap(), RecordType::A));
+        m.set_edns(Edns::new());
+        m.to_vec().unwrap()
+    };
+    let right = |b: &[u8], id: u16| {
+        let m = Message::from_vec(b).unwrap();
+        assert_eq!((m.id, m.response_code, m.answers.len()), (id, ResponseCode::NoError, 1));
+        assert_eq!(m.answers[0].data.to_string(), "192.0.2.7");
+    };
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add(CertificateDer::from(c.cert.der().to_vec())).unwrap();
+    #[allow(deprecated)] // no post-quantum exchange, as everywhere here
+    let ring = Arc::new(rustls::crypto::ring::default_provider());
+    let tls = |alpn: &[u8]| {
+        let mut t = rustls::ClientConfig::builder_with_provider(ring.clone())
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_root_certificates(roots.clone())
+            .with_no_client_auth();
+        t.alpn_protocols = vec![alpn.to_vec()];
+        t
+    };
+    let connect = |a: SocketAddr, alpn: &'static [u8]| {
+        let c = tokio_rustls::TlsConnector::from(Arc::new(tls(alpn)));
+        async move {
+            let s = tokio::net::TcpStream::connect(a).await.unwrap();
+            c.connect(ServerName::try_from("dns.test").unwrap(), s).await.unwrap()
+        }
+    };
+
+    // Plain.
+    let s = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    s.send_to(&query("www.a.net.", 1), doors.plain.unwrap()).await.unwrap();
+    let mut b = [0; 4096];
+    let n = tokio::time::timeout(Duration::from_secs(20), s.recv(&mut b)).await.unwrap().unwrap();
+    right(&b[..n], 1);
+    // Nobody to ask for other names: that is not failure but refusal.
+    s.send_to(&query("example.org.", 2), doors.plain.unwrap()).await.unwrap();
+    let n = tokio::time::timeout(Duration::from_secs(20), s.recv(&mut b)).await.unwrap().unwrap();
+    assert_eq!(Message::from_vec(&b[..n]).unwrap().response_code, ResponseCode::Refused);
+
+    // Over TLS, several questions at once.
+    let mut s = connect(doors.dot.unwrap(), b"dot").await;
+    let mut all = vec![];
+    for id in 3..9 {
+        let q = query("www.a.net.", id);
+        all.extend((q.len() as u16).to_be_bytes());
+        all.extend(q);
+    }
+    s.write_all(&all).await.unwrap();
+    let mut ids = vec![];
+    for _ in 3..9 {
+        let mut b = vec![0; s.read_u16().await.unwrap() as usize];
+        s.read_exact(&mut b).await.unwrap();
+        assert_eq!(b.len() % 468, 0, "padding");
+        ids.push(u16::from_be_bytes([b[0], b[1]]));
+        right(&b, ids[ids.len() - 1]);
+    }
+    ids.sort();
+    assert_eq!(ids, (3..9).collect::<Vec<_>>());
+
+    // Over HTTPS, and over HTTP as a proxy would ask.
+    let q = query("www.a.net.", 0);
+    let post = [
+        format!(
+            "POST /dns-query HTTP/1.1\r\nHost: dns.test\r\nConnection: close\r\n\
+             Content-Type: application/dns-message\r\nContent-Length: {}\r\n\r\n",
+            q.len()
+        )
+        .as_bytes(),
+        &q,
+    ]
+    .concat();
+    let get = |path: &str| format!("GET {path} HTTP/1.1\r\nHost: dns.test\r\nConnection: close\r\n\r\n");
+    let split = |b: Vec<u8>| {
+        let i = b.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+        (String::from_utf8(b[..i].to_vec()).unwrap().to_ascii_lowercase(), b[i + 4..].to_vec())
+    };
+    let mut s = connect(doors.doh.unwrap(), b"http/1.1").await;
+    s.write_all(&post).await.unwrap();
+    let mut b = vec![];
+    let _ = s.read_to_end(&mut b).await;
+    let (head, body) = split(b);
+    assert!(head.starts_with("http/1.1 200") && head.contains("cache-control: max-age="), "{head}");
+    right(&body, 0);
+    let (addr, get_ok) =
+        (doors.doh_proxy.unwrap(), "/dns-query?x=1&dns=AAABAAABAAAAAAAAA3d3dwFhA25ldAAAAQAB");
+    for (req, code) in [
+        (get(get_ok), "200"),
+        (get("/dns-query?dns=*"), "400"),
+        (get("/dns-query"), "400"),
+        (get("/"), "404"),
+        (get(get_ok).replace("GET", "PUT"), "405"),
+        (get(get_ok).replace("GET", "POST"), "415"),
+    ] {
+        let mut s = tokio::net::TcpStream::connect(addr).await.unwrap();
+        s.write_all(req.as_bytes()).await.unwrap();
+        let mut b = vec![];
+        let _ = s.read_to_end(&mut b).await;
+        let (head, body) = split(b);
+        assert!(head.starts_with(&format!("http/1.1 {code}")), "{req}: {head}");
+        if code == "200" {
+            right(&body, 0);
+        }
+    }
+
+    // Over QUIC.
+    let q = query("www.a.net.", 0);
+    let mut ep = quinn::Endpoint::client(([127, 0, 0, 1], 0).into()).unwrap();
+    let t = quinn::crypto::rustls::QuicClientConfig::try_from(tls(b"doq")).unwrap();
+    ep.set_default_client_config(quinn::ClientConfig::new(Arc::new(t)));
+    let c = ep.connect(doors.doq.unwrap(), "dns.test").unwrap().await.unwrap();
+    let (mut w, mut r) = c.open_bi().await.unwrap();
+    w.write_all(&[&(q.len() as u16).to_be_bytes()[..], &q].concat()).await.unwrap();
+    w.finish().unwrap();
+    let b = r.read_to_end(70_000).await.unwrap();
+    assert_eq!(b.len() - 2, u16::from_be_bytes([b[0], b[1]]) as usize);
+    right(&b[2..], 0);
+
+    // What is not protected stays at home, and what is needs a certificate.
+    let far = Some(([0, 0, 0, 0], 1).into());
+    assert!(Doors { plain: far, ..Doors::default() }.check(false).is_err());
+    assert!(Doors { doh_proxy: far, ..Doors::default() }.check(false).is_err());
+    assert!(Doors { dot: far, ..Doors::default() }.check(true).is_err());
+    assert!(Doors { dot: far, ..doors }.check(false).is_ok());
 }

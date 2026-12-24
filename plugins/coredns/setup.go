@@ -10,7 +10,7 @@ import (
 func init() { plugin.Register("ordns", setup) }
 
 func setup(c *caddy.Controller) error {
-	bridge := "127.0.0.1:5300"
+	bridge := "127.0.0.1:5853"
 	for c.Next() {
 		args := c.RemainingArgs()
 		if len(args) > 1 || c.NextBlock() {

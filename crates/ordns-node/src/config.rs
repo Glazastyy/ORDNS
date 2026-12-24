@@ -122,6 +122,21 @@ pub struct ZonesRole {
     pub max_mib: u64,
     /// Seconds between looks for news that nobody announced.
     pub poll: u64,
+    /// Conventional DNS in its several forms, from the same process.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dns: Option<Box<DnsService>>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DnsService {
+    #[serde(flatten)]
+    pub doors: crate::doors::Doors,
+    /// Resolver for names that are not in ORDNS.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub legacy: Option<SocketAddr>,
+    /// Serve plain DNS beyond this host.
+    pub public: bool,
 }
 
 impl Default for ZonesRole {
@@ -138,6 +153,7 @@ impl Default for ZonesRole {
             max_zones: 100_000,
             max_mib: 4096,
             poll: 30,
+            dns: None,
         }
     }
 }

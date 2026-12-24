@@ -89,6 +89,7 @@ fn samples() -> Vec<(&'static str, String)> {
         ("BRID", "AQID"),
         ("TA", "12892 13 2 HASH"),
         ("DLV", "12892 13 2 HASH"),
+        ("ALIAS", "alvo.example."),
     ];
     let mut v: Vec<_> = v.into_iter().map(|(t, d)| (t, d.replace("HASH", &hash.to_lowercase()))).collect();
     v.push(("DNSKEY", format!("257 3 13 {KEY}")));

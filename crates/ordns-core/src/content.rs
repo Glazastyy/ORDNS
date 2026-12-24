@@ -49,13 +49,17 @@ pub fn validate_rrsets(sets: &[RRset]) -> Result<()> {
             return malformed("mistyped or duplicate value");
         }
         // DNSSEC data may accompany an alias (RFC 4034 and 4035).
-        let single = matches!(s.rtype, RrType::CNAME | RrType::DNAME | RrType::SOA);
+        let single = matches!(s.rtype, RrType::CNAME | RrType::DNAME | RrType::SOA | RrType::ALIAS);
         if single && s.values.len() != 1 {
             return malformed(format!("only one {} per name", s.rtype));
         }
         let beside = |t: RrType| matches!(t, RrType::CNAME | RrType::RRSIG | RrType::NSEC | RrType::KEY);
         if s.rtype == RrType::CNAME && !sets.iter().all(|x| beside(x.rtype)) {
             return malformed("CNAME must stand alone");
+        }
+        // An ALIAS goes with anything but what it stands in for.
+        if s.rtype == RrType::ALIAS && sets.iter().any(|x| x.rtype.is_address()) {
+            return malformed("ALIAS takes the place of A and AAAA, and cannot accompany them");
         }
     }
     Ok(())

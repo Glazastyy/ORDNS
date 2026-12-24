@@ -11,9 +11,11 @@ use ordns_core::rdata::{parse_zone, RData};
 use ordns_core::types::{RRset, RrType, DAY};
 use ordns_node::config::*;
 use ordns_node::domain::*;
+use ordns_node::doors::Doors;
 use ordns_node::import;
 use ordns_node::net::Peer;
 use ordns_node::node::now;
+use ordns_node::ports;
 use ordns_node::resolver::{parse_peer, Resolver};
 use ordns_node::setup::PublicNode;
 use ordns_node::zone::{group, parse_rr};
@@ -257,7 +259,7 @@ pub enum ZoneCmd {
 pub struct Sync {
     file: PathBuf,
     /// The authoritative server. It must allow transfers to this host.
-    #[arg(long)]
+    #[arg(long, value_parser = ports::conventional)]
     from: SocketAddr,
     /// File with the transfer key, `[algorithm:]name:base64`. Without one,
     /// whoever controls the path to the server controls the zone.
@@ -267,7 +269,7 @@ pub struct Sync {
     #[arg(long)]
     every: Option<u64>,
     /// Address to receive NOTIFY on, to follow changes at once.
-    #[arg(long, requires = "every")]
+    #[arg(long, requires = "every", value_parser = ports::notify)]
     notify: Option<SocketAddr>,
     /// Accept a transfer without most of the names published so far.
     #[arg(long)]
@@ -488,6 +490,20 @@ pub enum ServerCmd {
     Open { node: PathBuf },
     /// Exchange new versions directly with another server of the same zones.
     Peer { node: PathBuf, peer: String },
+    /// Answer conventional DNS too, through the doors named here and no
+    /// other: plain, over TLS, HTTPS or QUIC. Without any, stop doing so.
+    Dns {
+        node: PathBuf,
+        #[command(flatten)]
+        doors: Box<Doors>,
+        /// Resolver for names that are not in ORDNS, and for what an ALIAS
+        /// points to there. Without one, such names are refused.
+        #[arg(long, value_parser = ports::conventional)]
+        legacy: Option<SocketAddr>,
+        /// Serve without encryption on addresses that other hosts can reach.
+        #[arg(long)]
+        public: bool,
+    },
 }
 
 pub fn server(c: ServerCmd) -> Result<()> {
@@ -508,6 +524,20 @@ pub fn server(c: ServerCmd) -> Result<()> {
                 Ok(())
             })?;
             println!("{name} admitted");
+        }
+        ServerCmd::Dns { node, mut doors, legacy, public } => {
+            if doors.any() {
+                doors.check(public)?;
+                for f in [&mut doors.cert, &mut doors.key].into_iter().flatten() {
+                    ensure!(f.exists(), "{} does not exist", f.display());
+                    *f = std::path::absolute(&*f)?;
+                }
+            }
+            edit(&node, &mut |r| {
+                r.dns = doors.any().then(|| Box::new(DnsService { doors: (*doors).clone(), legacy, public }));
+                Ok(())
+            })?;
+            println!("restart the node for this to take effect");
         }
         ServerCmd::Share { node, share } => {
             let s: ZoneShare = read_json(&share)?;

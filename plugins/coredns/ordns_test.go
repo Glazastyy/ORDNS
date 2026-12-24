@@ -108,7 +108,7 @@ func TestLargeAnswers(t *testing.T) {
 func TestSetup(t *testing.T) {
 	for in, ok := range map[string]bool{
 		"ordns":                    true,
-		"ordns 10.0.0.1:5300":      true,
+		"ordns 10.0.0.1:5853":      true,
 		"ordns 10.0.0.1 10.0.0.2":  false,
 		"ordns nem-um-endereco":    false,
 		"ordns 10.0.0.1 {\n x\n }": false,
