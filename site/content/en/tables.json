@@ -1481,7 +1481,7 @@
         "Implemented"
       ],
       [
-        "88 record types, wildcards and master files",
+        "88 record types, ALIAS, wildcards and master files",
         "Implemented"
       ],
       [
@@ -1510,6 +1510,10 @@
       ],
       [
         "DNS bridge and CoreDNS plugin",
+        "Implemented"
+      ],
+      [
+        "DNS over TLS, HTTPS and QUIC",
         "Implemented"
       ],
       [
@@ -1802,6 +1806,96 @@
       [
         "`server share`",
         "Installs a share for evaluating the names of a zone"
+      ],
+      [
+        "`server dns`",
+        "Turns DNS service on or off in a zone server or resolver"
+      ]
+    ]
+  },
+  "portas": {
+    "caption": "Default ports",
+    "columns": [
+      "Port",
+      "Use",
+      "Option"
+    ],
+    "rows": [
+      [
+        "4853/UDP",
+        "Between nodes, and from clients to nodes (QUIC)",
+        "`node-init --listen`"
+      ],
+      [
+        "5853/UDP, 5853/TCP",
+        "Plain DNS on the local machine",
+        "`--dns`"
+      ],
+      [
+        "853/TCP",
+        "DNS over TLS",
+        "`--dot`"
+      ],
+      [
+        "443/TCP",
+        "DNS over HTTPS",
+        "`--doh`"
+      ],
+      [
+        "853/UDP",
+        "DNS over QUIC",
+        "`--doq`"
+      ],
+      [
+        "7853/TCP",
+        "DoH without TLS, behind a proxy",
+        "`--doh-proxy`"
+      ],
+      [
+        "6853/UDP",
+        "Notice of zone changes (NOTIFY)",
+        "`zone sync --notify`"
+      ]
+    ]
+  },
+  "opcoes-dns": {
+    "caption": "Service options",
+    "columns": [
+      "Option",
+      "Effect"
+    ],
+    "rows": [
+      [
+        "`--dns`",
+        "Plain DNS; the only one active when no option is given to the bridge or `stub`"
+      ],
+      [
+        "`--dot`",
+        "DNS over TLS"
+      ],
+      [
+        "`--doh`",
+        "DNS over HTTPS"
+      ],
+      [
+        "`--doq`",
+        "DNS over QUIC"
+      ],
+      [
+        "`--doh-proxy`",
+        "DoH without TLS, for a proxy on the same machine"
+      ],
+      [
+        "`--cert`, `--key`",
+        "Certificate and key in PEM, required by DoT, DoH and DoQ"
+      ],
+      [
+        "`--legacy`",
+        "Resolver for names that do not belong to ORDNS and for ALIAS targets in the conventional DNS"
+      ],
+      [
+        "`--public`",
+        "Allows unencrypted DNS on a non-local address"
       ]
     ]
   }

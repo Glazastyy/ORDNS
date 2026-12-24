@@ -1,3 +1,6 @@
+ALIAS
+:: Record that provides the addresses of another name without affecting the other types of its own name.
+
 Apex
 :: Name at the top of a zone, such as `company.example`.
 
@@ -33,6 +36,9 @@ DNSSEC
 
 DoH and DoT
 :: DNS carried over HTTPS and over TLS.
+
+DoH, DoQ, DoT
+:: DNS carried over HTTPS, QUIC and TLS.
 
 Envelope
 :: Published form of an object: index, version, expiry, ciphertext and digest of the proof.

@@ -47,7 +47,7 @@ Para resolvedores recomenda-se a [ponte](page:adotar), cuja leitura é local. Qu
 
     ordns resolve www.empresa.example A --private
     ordns resolve www.empresa.example A --private --oblivious
-    ordns stub --listen 127.0.0.1:5353 --private
+    ordns stub --private
 
 Medição local do custo:
 

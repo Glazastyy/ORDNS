@@ -49,7 +49,22 @@ If the key is lost, the parent zone authorizes a new key in the same way as the 
 
 # Record types
 
-88 types are recognized, among them A, AAAA, NS, CNAME, DNAME, SOA, PTR, MX, TXT, SRV, NAPTR, CAA, TLSA, SSHFP, SVCB, HTTPS, URI, LOC, CERT, DS, DNSKEY, RRSIG, NSEC and NSEC3. The others use the generic notation of RFC 3597. The input format is that of the master files of RFC 1035.
+88 types of the IANA table are recognized, among them A, AAAA, NS, CNAME, DNAME, SOA, PTR, MX, TXT, SRV, NAPTR, CAA, TLSA, SSHFP, SVCB, HTTPS, URI, LOC, CERT, DS, DNSKEY, RRSIG, NSEC and NSEC3. The others use the generic notation of RFC 3597. The input format is that of the master files of RFC 1035.
+
+# ALIAS
+
+The ALIAS record provides the addresses (A and AAAA) of another name. The other types of the name are not affected, which allows its use at the apex of a domain, next to SOA, NS and MX, where a CNAME is not allowed.
+
+    ordns zone set glazastov.json glazastov.net \
+        "ALIAS 300 www.glazastov.net." "MX 3600 10 mail.glazastov.net."
+
+- The resolver follows the target, including through other ALIAS and CNAME records, and answers in the name of the domain with the lowest TTL along the path.
+- A query for any other type does not follow the target.
+- A name with an ALIAS cannot have A or AAAA. CNAME remains available, under the restrictions of the DNS.
+- When the target does not exist or has no address of the requested type, the answer is that of an existing name without that record.
+- When the target is in the conventional DNS, the bridge and `ordns stub` obtain the addresses from the resolver given in `--legacy`. Those addresses do not carry the guarantees of ORDNS.
+
+ALIAS has no number assigned by IANA. ORDNS uses 65401, from the private use range, the same as PowerDNS.
 
 # Limitations
 

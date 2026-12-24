@@ -83,6 +83,11 @@
     "title": "Running a network",
     "description": "Foundation, top-level domains, zone servers, public resolvers and governance."
   },
+  "portas": {
+    "slug": "ports",
+    "title": "Ports and encrypted DNS",
+    "description": "Default ports, DNS over TLS, HTTPS and QUIC, and use behind a proxy."
+  },
   "comandos": {
     "slug": "commands",
     "title": "Commands",

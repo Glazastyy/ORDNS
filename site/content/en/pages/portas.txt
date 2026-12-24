@@ -1,0 +1,51 @@
+Addresses accept an explicit port in every command. When it is omitted, the defaults below apply. The port of each server is part of the delegation and of the network file, so the client does not depend on the default.
+
+# Default ports
+
+{table:portas}
+
+Ports 4853, 5853, 6853 and 7853 were unassigned in the IANA registry in December 2026. ORDNS has not yet requested their registration.
+
+All node roles use the same port. Two nodes on one machine need different ports or addresses:
+
+    ordns node-init zones a.json --advertise 192.0.2.1
+    ordns node-init zones b.json --listen 0.0.0.0:4854 --advertise 192.0.2.1
+
+# Encrypted DNS
+
+The bridge, `ordns stub`, zone servers and resolvers answer DNS in five ways: plain, over TLS (DoT, RFC 7858), over HTTPS (DoH, RFC 8484), over QUIC (DoQ, RFC 9250) and over HTTP for use behind a proxy. All of them run in a single process, with the same cache, and only those named by the operator are opened.
+
+On the bridge:
+
+    ordns bridge --dns --dot --doh --cert chain.pem --key key.pem
+
+On a public resolver, which then also answers its own protocol:
+
+    ordns node-init resolver r.json --advertise 203.0.113.9
+    ordns server dns r.json --dot --doh --doq --cert chain.pem --key key.pem
+    ordns node r.json
+
+On another port:
+
+    ordns bridge --dot 0.0.0.0:8853 --cert chain.pem --key key.pem
+
+- The DoH address is `https://NAME/dns-query`, with GET and POST, over HTTP/1.1 and HTTP/2.
+- The certificate is read again when the file changes, without restarting the program.
+- The size of encrypted answers is rounded up to multiples of 468 octets when the client uses EDNS (RFC 8467).
+- Plain DNS and `--doh-proxy` on a non-local address require `--public`.
+- Names that do not belong to ORDNS receive `REFUSED`, except with `--legacy`, which names the resolver for them.
+
+# Use behind a proxy
+
+With `--doh-proxy`, DoH is served without TLS on the local machine, and the proxy keeps the certificate and port 443. In nginx:
+
+    location /dns-query {
+        proxy_pass http://127.0.0.1:7853;
+    }
+
+# Limitations
+
+- On port 443, a network observer identifies the server and the volume of traffic, and not the questions. A server dedicated to DNS remains recognizable by its address or by the name in TLS.
+- DoT, DoH and DoQ protect the path to the server. Its operator knows the queries, and the client trusts the verification done there. End-to-end verification requires the ORDNS client.
+- The program does not limit queries by source in these modes. A service open to the public should have such a limit in the firewall or proxy.
+- The protocol between nodes depends on UDP. On a network that blocks it, the remaining option is to query a server over DoT or DoH.

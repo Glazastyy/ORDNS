@@ -1,0 +1,51 @@
+Os endereços aceitam porta explícita em todos os comandos. Quando ela é omitida, valem os padrões abaixo. A porta de cada servidor consta da delegação e do arquivo da rede, de modo que o cliente não depende do padrão.
+
+# Portas padrão
+
+{table:portas}
+
+As portas 4853, 5853, 6853 e 7853 não tinham atribuição no registro da IANA em dezembro de 2026. O ORDNS ainda não solicitou o registro.
+
+Todos os papéis de nó usam a mesma porta. Dois nós na mesma máquina precisam de portas ou de endereços diferentes:
+
+    ordns node-init zones a.json --advertise 192.0.2.1
+    ordns node-init zones b.json --listen 0.0.0.0:4854 --advertise 192.0.2.1
+
+# DNS cifrado
+
+A ponte, o `ordns stub` e os servidores de zonas e resolvedores atendem DNS por cinco meios: comum, sobre TLS (DoT, RFC 7858), sobre HTTPS (DoH, RFC 8484), sobre QUIC (DoQ, RFC 9250) e sobre HTTP para uso atrás de proxy. Todos funcionam em um único processo, com o mesmo cache, e só são abertos os que o operador indica.
+
+Na ponte:
+
+    ordns bridge --dns --dot --doh --cert cadeia.pem --key chave.pem
+
+Em um resolvedor público, que assim atende também o protocolo próprio:
+
+    ordns node-init resolver r.json --advertise 203.0.113.9
+    ordns server dns r.json --dot --doh --doq --cert cadeia.pem --key chave.pem
+    ordns node r.json
+
+Em outra porta:
+
+    ordns bridge --dot 0.0.0.0:8853 --cert cadeia.pem --key chave.pem
+
+- O endereço de DoH é `https://NOME/dns-query`, com GET e POST, em HTTP/1.1 e HTTP/2.
+- O certificado é relido quando o arquivo muda, sem reiniciar o programa.
+- O tamanho das respostas cifradas é arredondado para múltiplos de 468 octetos quando o cliente usa EDNS (RFC 8467).
+- DNS comum e `--doh-proxy` em endereço não local requerem `--public`.
+- Nomes que não pertencem ao ORDNS recebem `REFUSED`, salvo com `--legacy`, que indica o resolvedor deles.
+
+# Uso atrás de proxy
+
+Com `--doh-proxy`, o DoH é atendido sem TLS na própria máquina, e o proxy mantém o certificado e a porta 443. No nginx:
+
+    location /dns-query {
+        proxy_pass http://127.0.0.1:7853;
+    }
+
+# Limitações
+
+- Na porta 443, um observador da rede identifica o servidor e o volume de tráfego, e não as perguntas. Um servidor dedicado a DNS continua reconhecível pelo endereço ou pelo nome no TLS.
+- DoT, DoH e DoQ protegem o trajeto até o servidor. O operador dele conhece as consultas, e o cliente confia na verificação feita por ele. A verificação de ponta a ponta requer o cliente ORDNS.
+- O programa não limita consultas por origem nesses meios. Um serviço aberto ao público deve ter esse limite no firewall ou no proxy.
+- O protocolo entre nós depende de UDP. Em rede que o bloqueie, resta consultar um servidor por DoT ou DoH.

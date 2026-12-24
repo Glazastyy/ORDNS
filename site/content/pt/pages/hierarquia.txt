@@ -49,7 +49,22 @@ Em caso de perda da chave, a zona superior autoriza uma chave nova do mesmo modo
 
 # Tipos de registro
 
-São reconhecidos 88 tipos, entre os quais A, AAAA, NS, CNAME, DNAME, SOA, PTR, MX, TXT, SRV, NAPTR, CAA, TLSA, SSHFP, SVCB, HTTPS, URI, LOC, CERT, DS, DNSKEY, RRSIG, NSEC e NSEC3. Os demais usam a notação genérica da RFC 3597. O formato de entrada é o dos arquivos mestres da RFC 1035.
+São reconhecidos 88 tipos da tabela da IANA, entre os quais A, AAAA, NS, CNAME, DNAME, SOA, PTR, MX, TXT, SRV, NAPTR, CAA, TLSA, SSHFP, SVCB, HTTPS, URI, LOC, CERT, DS, DNSKEY, RRSIG, NSEC e NSEC3. Os demais usam a notação genérica da RFC 3597. O formato de entrada é o dos arquivos mestres da RFC 1035.
+
+# ALIAS
+
+O registro ALIAS fornece os endereços (A e AAAA) de outro nome. Os demais tipos do nome não são afetados, o que permite o uso na raiz do domínio, junto de SOA, NS e MX, onde o CNAME não é admitido.
+
+    ordns zone set glazastov.json glazastov.net \
+        "ALIAS 300 www.glazastov.net." "MX 3600 10 correio.glazastov.net."
+
+- O resolvedor segue o alvo, inclusive por outros ALIAS e CNAME, e responde em nome do domínio com o menor TTL do percurso.
+- A consulta por outro tipo não segue o alvo.
+- Um nome com ALIAS não pode ter A nem AAAA. O CNAME continua disponível, com as restrições do DNS.
+- Quando o alvo não existe ou não tem endereço do tipo pedido, a resposta é a de nome existente sem esse registro.
+- Quando o alvo está no DNS convencional, a ponte e o `ordns stub` obtêm os endereços do resolvedor indicado em `--legacy`. Esses endereços não têm as garantias do ORDNS.
+
+O ALIAS não tem número atribuído pela IANA. O ORDNS usa o 65401, de uso privado, igual ao do PowerDNS.
 
 # Limitações
 

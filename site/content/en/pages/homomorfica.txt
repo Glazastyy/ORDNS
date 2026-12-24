@@ -47,7 +47,7 @@ For resolvers the [bridge](page:adotar), whose reads are local, is recommended. 
 
     ordns resolve www.company.example A --private
     ordns resolve www.company.example A --private --oblivious
-    ordns stub --listen 127.0.0.1:5353 --private
+    ordns stub --private
 
 Local measurement of the cost:
 

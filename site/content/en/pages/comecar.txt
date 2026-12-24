@@ -25,7 +25,7 @@ The `status` command displays the verified checkpoint and the height of each nod
 
 # Creating a top-level domain
 
-    ordns node-init zones tld.node --listen 127.0.0.1:7500 --directory devnet/directory.json
+    ordns node-init zones tld.node --listen 127.0.0.1:4901 --directory devnet/directory.json
     ordns zone init net.json net --server tld.node.public
     ordns server admit tld.node net.json.request
     ordns node tld.node &
@@ -38,7 +38,7 @@ The file `net.json` contains the zone key and must be kept secret. If the variab
 
 # Creating a domain
 
-    ordns node-init zones my.node --listen 127.0.0.1:7501 --directory devnet/directory.json
+    ordns node-init zones my.node --listen 127.0.0.1:4902 --directory devnet/directory.json
     ordns zone init glazastov.json glazastov.net --server my.node.public
     ordns server admit my.node glazastov.json.request
     ordns node my.node &
@@ -56,7 +56,7 @@ The `set` command publishes the complete set of records of a name and replaces t
 
 # Delegating a subdomain
 
-    ordns node-init zones shop.node --listen 127.0.0.1:7502 --directory devnet/directory.json
+    ordns node-init zones shop.node --listen 127.0.0.1:4903 --directory devnet/directory.json
     ordns zone init shop.json shop.glazastov.net --server shop.node.public
     ordns server admit shop.node shop.json.request
     ordns node shop.node &
@@ -75,8 +75,8 @@ The second command returns a proven absence. The third queries a public resolver
 
 # Local resolver
 
-    ordns stub --listen 127.0.0.1:5353 &
-    dig @127.0.0.1 -p 5353 www.glazastov.net
+    ordns stub &
+    dig @127.0.0.1 -p 5853 www.glazastov.net
 
 The `stub` serves conventional DNS and verifies the answers locally.
 

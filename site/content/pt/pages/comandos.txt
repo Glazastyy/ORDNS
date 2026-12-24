@@ -34,6 +34,12 @@ Aplicáveis aos comandos que se comunicam com a rede.
 
 {table:opcoes}
 
+# Atendimento de DNS
+
+Opções de `ordns bridge`, `ordns stub` e `ordns server dns`. O endereço pode ser omitido; as portas padrão estão em [Portas e DNS cifrado](page:portas).
+
+{table:opcoes-dns}
+
 # Variáveis de ambiente
 
 {table:variaveis}
@@ -45,6 +51,7 @@ Em `ordns zone set`, cada registro é informado como tipo, TTL e valor, este no 
     "A 300 192.0.2.10"
     "AAAA 300 2001:db8::10"
     "CNAME 300 api.empresa.example."
+    "ALIAS 300 www.empresa.example."
     "MX 3600 10 correio.empresa.example."
     "SRV 300 10 5 5060 sip.empresa.example."
     "CAA 3600 0 issue \"ca.example\""

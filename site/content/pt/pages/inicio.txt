@@ -22,7 +22,8 @@ As operações estão descritas em [Funcionamento](page:como-funciona), e as est
 - Publicar um registro leva 124 ms em rede emulada, com o servidor mais distante a 120 ms de ida e volta.
 - Resolvedores em uso percebem uma alteração em cerca de 2 segundos, qualquer que seja o TTL.
 - Com a raiz e o domínio de topo fora de operação, os domínios já consultados continuam a ser resolvidos e atualizados.
-- São aceitos os 88 tipos de registro da tabela da IANA com formato publicado, curingas e tipos desconhecidos na notação da RFC 3597.
+- São aceitos os 88 tipos de registro da tabela da IANA com formato publicado, curingas e tipos desconhecidos na notação da RFC 3597. O registro ALIAS permite apontar a raiz de um domínio para outro nome.
+- Um mesmo servidor atende o protocolo próprio, DNS comum, DNS sobre TLS, HTTPS e QUIC, conforme a escolha do operador.
 - A leitura pode ocultar do servidor o objeto consultado, por [criptografia homomórfica](page:homomorfica).
 - Resolvedores existentes acessam o ORDNS por uma [ponte DNS](page:adotar), testada com Unbound, BIND, PowerDNS, Knot Resolver, dnsmasq e CoreDNS.
 

@@ -22,7 +22,8 @@ The operations are described in [Operation](page:como-funciona) and the structur
 - Publishing a record takes 124 ms on an emulated network whose farthest server has a round-trip time of 120 ms.
 - Resolvers in use notice a change within about 2 seconds, whatever the TTL.
 - With the root and the top-level domain out of operation, domains already looked up continue to be resolved and updated.
-- The 88 record types of the IANA table with a published format are accepted, along with wildcards and, in the notation of RFC 3597, unknown types.
+- The 88 record types of the IANA table with a published format are accepted, along with wildcards and, in the notation of RFC 3597, unknown types. The ALIAS record allows the apex of a domain to point to another name.
+- A single server answers its own protocol, plain DNS, and DNS over TLS, HTTPS and QUIC, as chosen by the operator.
 - A read can hide from the server which object was requested, by [homomorphic encryption](page:homomorfica).
 - Existing resolvers reach ORDNS through a [DNS bridge](page:adotar), tested with Unbound, BIND, PowerDNS, Knot Resolver, dnsmasq and CoreDNS.
 

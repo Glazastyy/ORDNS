@@ -83,6 +83,11 @@
     "title": "Operação de uma rede",
     "description": "Fundação, domínios de topo, servidores de zonas, resolvedores públicos e governança."
   },
+  "portas": {
+    "slug": "portas",
+    "title": "Portas e DNS cifrado",
+    "description": "Portas padrão, DNS sobre TLS, HTTPS e QUIC, e uso atrás de proxy."
+  },
   "comandos": {
     "slug": "comandos",
     "title": "Comandos",

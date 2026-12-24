@@ -1,3 +1,6 @@
+ALIAS
+:: Registro que fornece os endereços de outro nome sem afetar os demais tipos do próprio nome.
+
 Altura
 :: Número de ordem de um estado finalizado da rede.
 
@@ -42,6 +45,9 @@ DNSSEC
 
 DoH e DoT
 :: DNS transportado sobre HTTPS e sobre TLS.
+
+DoH, DoQ, DoT
+:: DNS transportado sobre HTTPS, QUIC e TLS.
 
 Domínio de topo
 :: Zona autorizada diretamente pela raiz, como `net`. Em inglês, TLD.

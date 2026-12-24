@@ -1481,7 +1481,7 @@
         "Implementado"
       ],
       [
-        "88 tipos de registro, curingas e arquivos mestres",
+        "88 tipos de registro, ALIAS, curingas e arquivos mestres",
         "Implementado"
       ],
       [
@@ -1510,6 +1510,10 @@
       ],
       [
         "Ponte DNS e plugin para CoreDNS",
+        "Implementado"
+      ],
+      [
+        "DNS sobre TLS, HTTPS e QUIC",
         "Implementado"
       ],
       [
@@ -1802,6 +1806,96 @@
       [
         "`server share`",
         "Instala uma parcela para avaliar nomes de uma zona"
+      ],
+      [
+        "`server dns`",
+        "Ativa ou desativa o atendimento de DNS em um servidor de zonas ou resolvedor"
+      ]
+    ]
+  },
+  "portas": {
+    "caption": "Portas padrão",
+    "columns": [
+      "Porta",
+      "Uso",
+      "Opção"
+    ],
+    "rows": [
+      [
+        "4853/UDP",
+        "Entre nós, e dos clientes aos nós (QUIC)",
+        "`node-init --listen`"
+      ],
+      [
+        "5853/UDP, 5853/TCP",
+        "DNS comum na própria máquina",
+        "`--dns`"
+      ],
+      [
+        "853/TCP",
+        "DNS sobre TLS",
+        "`--dot`"
+      ],
+      [
+        "443/TCP",
+        "DNS sobre HTTPS",
+        "`--doh`"
+      ],
+      [
+        "853/UDP",
+        "DNS sobre QUIC",
+        "`--doq`"
+      ],
+      [
+        "7853/TCP",
+        "DoH sem TLS, atrás de proxy",
+        "`--doh-proxy`"
+      ],
+      [
+        "6853/UDP",
+        "Aviso de alteração de zona (NOTIFY)",
+        "`zone sync --notify`"
+      ]
+    ]
+  },
+  "opcoes-dns": {
+    "caption": "Opções de atendimento",
+    "columns": [
+      "Opção",
+      "Efeito"
+    ],
+    "rows": [
+      [
+        "`--dns`",
+        "DNS comum; único ativo quando nenhuma opção é dada à ponte ou ao `stub`"
+      ],
+      [
+        "`--dot`",
+        "DNS sobre TLS"
+      ],
+      [
+        "`--doh`",
+        "DNS sobre HTTPS"
+      ],
+      [
+        "`--doq`",
+        "DNS sobre QUIC"
+      ],
+      [
+        "`--doh-proxy`",
+        "DoH sem TLS, para um proxy na mesma máquina"
+      ],
+      [
+        "`--cert`, `--key`",
+        "Certificado e chave em PEM, exigidos por DoT, DoH e DoQ"
+      ],
+      [
+        "`--legacy`",
+        "Resolvedor dos nomes que não pertencem ao ORDNS e dos alvos de ALIAS no DNS convencional"
+      ],
+      [
+        "`--public`",
+        "Permite DNS sem cifra em endereço não local"
       ]
     ]
   }

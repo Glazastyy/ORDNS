@@ -15,7 +15,7 @@ The top-level domains of the root zone and the opaque scopes declared in the man
 
 The bridge queries the servers of each zone and verifies the signatures from the root. It keeps a full copy of the replicated state. It makes only outgoing connections to the ORDNS network and answers DNS queries.
 
-    ordns bridge --listen 127.0.0.1:5300 --directory directory.json
+    ordns bridge --directory directory.json
 
 The `connect` command generates the resolver's configuration fragment, to be included in the existing configuration:
 
@@ -29,9 +29,12 @@ The `connect` command generates the resolver's configuration fragment, to be inc
 - Cached answers are discarded within about 2 seconds of a change to the zone. In the opaque mode they are discarded at once, including on revocation.
 - With the root and the top-level domain out of operation, domains already looked up continue to be served, also after the bridge is restarted.
 - Records with an expired signature, and opaque scopes without a recent state, receive `SERVFAIL`.
+- The ALIAS of PowerDNS is published as ALIAS, provided that the server does not convert it to addresses in the transfer. On servers that do not recognize the type, it can be written as `TYPE65401`.
 - Names in migrated scopes are not looked up in the conventional DNS.
 
 The operator of the bridge has access to the queries. Traffic between the bridge and the resolver is not authenticated; both must be on the same machine or on a trusted network. Listening on a non-local address requires the `--public` option. End users trust the resolver, as in the DNS; end-to-end verification requires the ORDNS client on the user's machine.
+
+The bridge also answers DNS over TLS, HTTPS and QUIC, for devices and browsers that query it directly. The options are described in [Ports and encrypted DNS](page:portas).
 
 # DNSSEC in migrated scopes
 
@@ -43,15 +46,15 @@ Unbound and Knot Resolver are configured without a cache for the migrated scopes
 
 The options `--answers` and `--names` limit the memory used by the bridge. Statistics and the list of scopes are available over DNS:
 
-    dig @127.0.0.1 -p 5300 CH TXT stats.ordns.
-    dig @127.0.0.1 -p 5300 CH TXT scopes.ordns.
+    dig @127.0.0.1 -p 5853 CH TXT stats.ordns.
+    dig @127.0.0.1 -p 5853 CH TXT scopes.ordns.
 
 # CoreDNS plugin
 
 The plugin obtains the list of migrated scopes from the bridge and follows its changes.
 
     .:53 {
-        ordns 127.0.0.1:5300
+        ordns 127.0.0.1:5853
         forward . 1.1.1.1
         cache
     }
@@ -64,7 +67,7 @@ The `zone sync` command takes the place of a secondary server: it obtains the zo
 
     ordns zone init company.json company.example --server my.node.public
     ordns zone sync company.json --from 192.0.2.53:53 --tsig key.txt --dry-run
-    ordns zone sync company.json --from 192.0.2.53:53 --tsig key.txt --every 300 --notify 0.0.0.0:5353
+    ordns zone sync company.json --from 192.0.2.53:53 --tsig key.txt --every 300 --notify 0.0.0.0
 
 After the first command, the holder of the parent zone must authorize the request, as described in [Installation](page:comecar#creating-a-domain).
 
@@ -75,7 +78,7 @@ Corresponding BIND configuration:
         type primary;
         file "company.zone";
         allow-transfer { key xfer; };
-        also-notify { 198.51.100.7 port 5353; };
+        also-notify { 198.51.100.7 port 6853; };
     };
 
 The file `key.txt` contains `hmac-sha256:xfer:` followed by the same secret.

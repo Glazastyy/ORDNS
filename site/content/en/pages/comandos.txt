@@ -34,6 +34,12 @@ Applicable to the commands that communicate with the network.
 
 {table:opcoes}
 
+# Serving DNS
+
+Options of `ordns bridge`, `ordns stub` and `ordns server dns`. The address may be omitted; the default ports are listed in [Ports and encrypted DNS](page:portas).
+
+{table:opcoes-dns}
+
 # Environment variables
 
 {table:variaveis}
@@ -45,6 +51,7 @@ In `ordns zone set`, each record is given as type, TTL and value, the latter in 
     "A 300 192.0.2.10"
     "AAAA 300 2001:db8::10"
     "CNAME 300 api.company.example."
+    "ALIAS 300 www.company.example."
     "MX 3600 10 mail.company.example."
     "SRV 300 10 5 5060 sip.company.example."
     "CAA 3600 0 issue \"ca.example\""

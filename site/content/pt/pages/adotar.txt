@@ -15,7 +15,7 @@ São encaminhados ao ORDNS os domínios de topo da zona raiz e os escopos opacos
 
 A ponte consulta os servidores de cada zona e verifica as assinaturas a partir da raiz. Do estado replicado mantém uma cópia integral. Estabelece somente conexões de saída com a rede ORDNS e atende consultas DNS.
 
-    ordns bridge --listen 127.0.0.1:5300 --directory directory.json
+    ordns bridge --directory directory.json
 
 O comando `connect` gera o trecho de configuração do resolvedor, a ser incluído na configuração existente:
 
@@ -33,6 +33,8 @@ O comando `connect` gera o trecho de configuração do resolvedor, a ser incluí
 
 O operador da ponte tem acesso às consultas. O tráfego entre a ponte e o resolvedor não é autenticado; ambos devem estar na mesma máquina ou em rede confiável. A escuta em endereço não local requer a opção `--public`. Os usuários finais confiam no resolvedor, como no DNS; a verificação de ponta a ponta requer o cliente ORDNS no equipamento do usuário.
 
+A ponte também atende por DNS sobre TLS, HTTPS e QUIC, para aparelhos e navegadores que a consultem diretamente. As opções estão em [Portas e DNS cifrado](page:portas).
+
 # DNSSEC nos escopos migrados
 
 A configuração gerada declara os escopos migrados como não assinados. A ponte não possui as chaves DNSSEC da zona superior, e um resolvedor com validação rejeitaria as respostas sem essa exceção.
@@ -43,15 +45,15 @@ Unbound e Knot Resolver são configurados sem cache para os escopos migrados. BI
 
 As opções `--answers` e `--names` limitam a memória usada pela ponte. As estatísticas e a lista de escopos são consultadas por DNS:
 
-    dig @127.0.0.1 -p 5300 CH TXT stats.ordns.
-    dig @127.0.0.1 -p 5300 CH TXT scopes.ordns.
+    dig @127.0.0.1 -p 5853 CH TXT stats.ordns.
+    dig @127.0.0.1 -p 5853 CH TXT scopes.ordns.
 
 # Plugin para CoreDNS
 
 O plugin obtém da ponte a lista de escopos migrados e acompanha suas alterações.
 
     .:53 {
-        ordns 127.0.0.1:5300
+        ordns 127.0.0.1:5853
         forward . 1.1.1.1
         cache
     }
@@ -64,7 +66,7 @@ O comando `zone sync` atua como servidor secundário: obtém a zona por transfer
 
     ordns zone init empresa.json empresa.example --server meu.node.public
     ordns zone sync empresa.json --from 192.0.2.53:53 --tsig chave.txt --dry-run
-    ordns zone sync empresa.json --from 192.0.2.53:53 --tsig chave.txt --every 300 --notify 0.0.0.0:5353
+    ordns zone sync empresa.json --from 192.0.2.53:53 --tsig chave.txt --every 300 --notify 0.0.0.0
 
 Após o primeiro comando, o titular da zona superior deve autorizar o pedido, como descrito em [Instalação](page:comecar#criacao-de-um-dominio).
 
@@ -75,7 +77,7 @@ Configuração correspondente no BIND:
         type primary;
         file "empresa.zone";
         allow-transfer { key xfer; };
-        also-notify { 198.51.100.7 port 5353; };
+        also-notify { 198.51.100.7 port 6853; };
     };
 
 O arquivo `chave.txt` contém `hmac-sha256:xfer:` seguido do mesmo segredo.
@@ -83,6 +85,7 @@ O arquivo `chave.txt` contém `hmac-sha256:xfer:` seguido do mesmo segredo.
 # Restrições da sincronização
 
 - Todos os tipos de registro e os curingas são publicados. Registros que não pertencem à zona, como os situados abaixo de uma delegação a terceiros, são relacionados e omitidos.
+- O ALIAS do PowerDNS é publicado como ALIAS, desde que o servidor não o converta em endereços na transferência. Em servidores que não reconhecem o tipo, pode ser escrito como `TYPE65401`.
 - Delegações por NS são publicadas sem alteração. A verificação do subdomínio pelo ORDNS requer `ordns zone delegate`.
 - A redução do número de nomes em mais da metade interrompe a sincronização. A opção `--allow-shrink` a autoriza.
 - Sem TSIG, quem controla o caminho de rede até o servidor pode alterar a zona publicada.

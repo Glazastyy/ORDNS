@@ -8,13 +8,13 @@ Os exemplos desta página usam limiar de 3 avaliadores em 4. Comitês maiores to
 
 # Criação dos nós
 
-    ordns node-init evaluator meu-no.json --listen 0.0.0.0:7400 --advertise 192.0.2.1:7400
+    ordns node-init evaluator meu-no.json --advertise 192.0.2.1
 
 Os papéis são `evaluator`, `validator`, `replica`, `relay`, `gateway`, `zones` e `resolver`. O arquivo `meu-no.json` é secreto; `meu-no.json.public` é enviado aos demais operadores. A criação de um relay requer o arquivo `.public` do gateway correspondente.
 
 # Cerimônia de geração da chave
 
-    ordns ceremony seat meu-assento --listen 0.0.0.0:7500 --advertise 192.0.2.1:7500
+    ordns ceremony seat meu-assento --advertise 192.0.2.1
     ordns ceremony plan rede.plan a.public b.public c.public d.public --network-id minha-rede --threshold 3
     ordns ceremony run rede.plan meu-assento meu-no.json conjunto.json
 
@@ -58,7 +58,7 @@ O pedido `net.json.request` é gerado pelo titular do domínio de topo com `ordn
 
 # Servidor de zonas
 
-    ordns node-init zones servidor.json --listen 0.0.0.0:7400 --advertise 203.0.113.5:7400 --directory directory.json
+    ordns node-init zones servidor.json --advertise 203.0.113.5 --directory directory.json
     ordns server admit servidor.json zona.json.request
     ordns node servidor.json
 
@@ -66,7 +66,7 @@ O operador aceita zonas determinadas com `admit` ou qualquer zona delegada a par
 
 # Resolvedor público
 
-    ordns node-init resolver resolvedor.json --listen 0.0.0.0:7400 --advertise 203.0.113.9:7400 --directory directory.json
+    ordns node-init resolver resolvedor.json --advertise 203.0.113.9 --directory directory.json
     ordns server follow resolvedor.json net glazastov.net
     ordns node resolvedor.json
 
@@ -121,7 +121,7 @@ A autoridade revoga a credencial anterior e emite a nova. O titular republica os
 
 # Inclusão de réplica
 
-    ordns node-init replica replica.json --listen 0.0.0.0:7400 --advertise 198.51.100.4:7400
+    ordns node-init replica replica.json --advertise 198.51.100.4
     ordns node replica.json
 
 A réplica anuncia-se à rede, baixa e verifica o estado e passa a responder consultas. Não é necessária autorização da governança.
