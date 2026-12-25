@@ -1,17 +1,13 @@
 name: Site
 on:
   push:
-    branches: [main, site]
-    paths: [site/**, .github/workflows/site.yml]
+    branches: [site]
 permissions:
   contents: read
 jobs:
   site:
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    defaults:
-      run:
-        working-directory: site
     steps:
       - uses: actions/checkout@v6
       - uses: oven-sh/setup-bun@v2
