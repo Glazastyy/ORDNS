@@ -1,8 +1,8 @@
-ORDNS (Oblivious Replicated Domain Name System) is a domain name system whose records are signed and encrypted by the holder of the zone. Servers store and deliver the data without holding any key that could change it, and the client verifies every answer starting at the root.
+ORDNS (Oblivious Replicated Domain Name System) is a domain name system that keeps the hierarchical delegation of DNS and allows zones to be replicated by servers that need no access to their content. The root authorizes top-level domains, each top-level domain authorizes the holders of its domains, and each holder administers the records of its own zone and can delegate subdomains. The key that authorizes changes to a zone belongs to its holder and is named in the delegation published by the parent zone.
 
-The DNS hierarchy is preserved. The root authorizes top-level domains, each top-level domain authorizes the holders of its domains, and each holder administers its own records and can delegate subdomains.
+Each version of a zone is signed with that key and consists of encrypted objects. The servers that store and distribute the zone check the signature and deliver the objects with proofs of inclusion in the signed version, without holding the key required to produce another valid version. The client verifies the chain of delegations from the root and the proof of the object read. The same verification applies when the answer comes from a public resolver, which copies and redistributes what others have signed.
 
-Current version: 0.1, experimental. The code has not been externally audited and no public network is in operation. [Project status](page:situacao) lists what is implemented, what has been tested and what is pending.
+The opaque mode serves name spaces outside that hierarchy. In it, the replicated state does not identify names, content or holders, and each publication depends on a zero-knowledge proof and on consensus among the validators.
 
 # Functions
 

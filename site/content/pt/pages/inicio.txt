@@ -1,8 +1,8 @@
-O ORDNS (Oblivious Replicated Domain Name System) é um sistema de nomes de domínio cujos registros são assinados e cifrados pelo titular da zona. Os servidores armazenam e entregam os dados sem dispor de chave que permita alterá-los, e o cliente verifica cada resposta a partir da raiz.
+O ORDNS (Oblivious Replicated Domain Name System) é um sistema de nomes de domínio que mantém a delegação hierárquica do DNS e permite replicar zonas por servidores que não precisam ter acesso ao seu conteúdo. A raiz autoriza os domínios de topo, cada domínio de topo autoriza os titulares dos seus domínios, e cada titular administra os registros da própria zona e pode delegar subdomínios. A chave que autoriza alterações em uma zona pertence ao seu titular e consta da delegação publicada pela zona superior.
 
-A hierarquia do DNS é preservada. A raiz autoriza os domínios de topo, cada domínio de topo autoriza os titulares dos seus domínios, e cada titular administra os próprios registros e pode delegar subdomínios.
+Cada versão de uma zona é assinada por essa chave e formada por objetos cifrados. Os servidores que armazenam e distribuem a zona conferem a assinatura e entregam os objetos com provas de inclusão na versão assinada, sem dispor da chave necessária para produzir outra versão válida. O cliente verifica a cadeia de delegações desde a raiz e a prova do objeto lido. A mesma verificação vale quando a resposta vem de um resolvedor público, que copia e redistribui o que outros assinaram.
 
-Versão atual: 0.1, experimental. O código não passou por auditoria externa e não há rede pública em operação. A página [Situação do projeto](page:situacao) relaciona o que está implementado, o que foi testado e o que está pendente.
+O modo opaco atende espaços de nomes fora dessa hierarquia. Nele, o estado replicado não identifica nomes, conteúdo ou titulares, e cada publicação depende de uma prova de conhecimento zero e de consenso entre os validadores.
 
 # Funções
 
