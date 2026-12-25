@@ -31,7 +31,7 @@ O site tem versões em português (`content/pt`) e em inglês (`content/en`). As
    traduzidos.
 3. Rode `node build.mjs`.
 
-Pode ser aos poucos: apague o que ainda não traduziu. O que faltar aparece em português, com um aviso, e é listado pelo
+Pode ser aos poucos: apague o que ainda não traduziu. O que faltar aparece em inglês, com um aviso, e é listado pelo
 `build.mjs`. As páginas ganham sozinhas os links entre idiomas. Chaves desconhecidas e links quebrados são erros.
 
 Ao traduzir um título, traduza também os links que apontam para ele: `[texto](page:protocolo#novo-titulo)`.

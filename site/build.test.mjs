@@ -77,10 +77,10 @@ test("another language, partly translated", () => {
     assert.match(why, /hreflang="pt-BR" href="https:\/\/ordns.org\/pt\/por-que"/);
     assert.match(files.get("pt/por-que.html"), /<a href="\/ar\/why" hreflang="ar"/);
     // Not translated: the original, marked as such and not indexed twice.
-    const rest = files.get("ar/para-que-serve.html");
-    assert.match(rest, /<main lang="pt-BR">/);
-    assert.match(rest, /canonical" href="https:\/\/ordns.org\/pt\/para-que-serve"/);
-    assert.ok(!files.get("sitemap.xml").includes("/ar/para-que-serve"));
+    const rest = files.get("ar/applications.html");
+    assert.match(rest, /<main lang="en">/);
+    assert.match(rest, /canonical" href="https:\/\/ordns.org\/en\/applications"/);
+    assert.ok(!files.get("sitemap.xml").includes("/ar/applications"));
     assert.ok(warnings.includes("ar: texts para-que is not translated"));
 
     put("pages/por-que.txt", "[x](page:nada)");
