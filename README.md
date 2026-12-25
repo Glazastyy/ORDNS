@@ -1,55 +1,40 @@
-# Site do ORDNS
+# ordns.org
 
-HTML puro, sem JavaScript, imagens ou fontes, e sem estilo além do padrão do navegador. A única regra de CSS faz tabelas
-e códigos largos rolarem sozinhos no celular. Todo o texto fica em `content/`, em `.json` e `.txt`; o código não contém
-nenhuma frase.
+Arquivos do site estático do ORDNS (branch `site`). O build gera HTML puro em `dist/` a partir do texto em `content/`, sem JS no cliente, imagens ou fontes externas.
+
+## Uso
 
 ```sh
-bun build.mjs           # gera dist/; não precisa instalar nada
-bun test                # links, tabelas, tamanho das páginas, traduções, redação
-bun install && bun run dev      # como na Cloudflare, em http://localhost:8787
+bun build.mjs                   # gera dist/
+bun test                        # testes de links, tabelas, traduções e redação
+bun install && bun run dev      # servidor local via wrangler (localhost:8787)
 ```
 
-O site tem versões em português (`content/pt`) e em inglês (`content/en`). As regras de redação e suas fontes estão em
-[ESTILO.md](ESTILO.md).
+O idioma padrão é inglês (`content/en`), servido em `/`, e o português (`content/pt`) fica em `/pt/`. O guia de redação está em [ESTILO.md](ESTILO.md).
 
-## Onde está cada texto
+## Estrutura
 
-| Arquivo | Conteúdo |
-|---|---|
-| `site.json` | Endereço, idioma padrão e ordem das páginas |
-| `content/<idioma>/language.json` | Código, nome do idioma e direção (`ltr` ou `rtl`) |
-| `content/<idioma>/ui.json` | Rodapé, "anterior", "próxima" etc. |
-| `content/<idioma>/pages.json` | Título, descrição e endereço de cada página |
-| `content/<idioma>/tables.json` | Tabelas |
-| `content/<idioma>/pages/*.txt` | O texto das páginas |
+- `site.json`: URL base, idioma padrão e ordem das páginas.
+- `content/<idioma>/`: `language.json` (código, nome e direção `ltr`/`rtl`), `ui.json`, `pages.json` (títulos, descrições e slugs), `tables.json` e os textos em `pages/*.txt`.
+- `build.mjs` e `markup.mjs`: gerador e parser dos `.txt`.
+- `worker.mjs` e `wrangler.jsonc`: Worker da Cloudflare que serve os arquivos gerados em `dist/`.
 
-## Traduzir
-
-1. Copie `content/en` para, por exemplo, `content/es` e ajuste `language.json`.
-2. Traduza os valores dos `.json` (menos as chaves) e os `.txt`. Mantenha os nomes dos arquivos. Os `slug` podem ser
-   traduzidos.
-3. Rode `bun build.mjs`.
-
-Pode ser aos poucos: apague o que ainda não traduziu. O que faltar aparece em inglês, com um aviso, e é listado pelo
-`build.mjs`. As páginas ganham sozinhas os links entre idiomas. Chaves desconhecidas e links quebrados são erros.
-
-Ao traduzir um título, traduza também os links que apontam para ele: `[texto](page:protocolo#novo-titulo)`.
+Para adicionar outro idioma, copie `content/en/` para `content/<codigo>/`, ajuste `language.json` e traduza os valores dos JSONs e os arquivos `.txt` (mantendo as chaves e os nomes de arquivo). O que faltar cai em inglês com aviso no build; chaves inválidas, âncoras ou links quebrados falham no `bun build.mjs`.
 
 ## Formato dos `.txt`
 
-Blocos são separados por uma linha em branco.
+Blocos separados por linha em branco:
 
 ```
-# Título            ## Subtítulo
+# Título
+## Subtítulo
+
 Parágrafo com **negrito**, `código`, [link](https://exemplo.org) e [link interno](page:seguranca).
 
 - item de lista
-  que continua na linha de baixo
-
 1. item numerado
 
-    código ou desenho, com quatro espaços
+    bloco de código (4 espaços)
 
 {table:latencia}
 
@@ -57,9 +42,8 @@ Termo
 :: Definição
 ```
 
-## Publicar
+## Deploy
 
-`bun run deploy` testa, gera e envia para a Cloudflare Workers. As páginas vão dentro do próprio
-Worker (`worker.mjs`), que não busca nada em lugar nenhum. `ordns.org` e `www.ordns.org`
-são *custom hostnames* da zona `glazastov.net`, e por isso `wrangler.jsonc` usa rotas nessa zona, e não *custom domains*.
-No DNS de `ordns.org`, os dois nomes precisam apontar para `cf-proxy.glazastov.net`.
+`bun run deploy` roda `bun test`, `bun build.mjs` e `wrangler deploy`. Os arquivos de `dist/` vão embutidos no Worker `ordns-site`.
+
+`ordns.org` e `www.ordns.org` são custom hostnames na zona `glazastov.net` (rotas em `wrangler.jsonc`, com DNS apontando para `cf-proxy.glazastov.net`).
