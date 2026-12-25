@@ -44,7 +44,7 @@ test("the site is complete, light and free of scripts", () => {
 test("the worker", async () => {
   // Node wants an attribute that says it is JSON; Wrangler does not need it.
   const code = readFileSync(new URL("worker.mjs", import.meta.url), "utf8").replace(/^import .*$/m, "const site = {};");
-  const { respond } = await import(`data:text/javascript,${encodeURIComponent(code)}`);
+  const { respond } = await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
   const site = JSON.parse(files.get("site.json"));
   const ask = (path, init) => respond(new Request(path.startsWith("/") ? `https://ordns.org${path}` : path, init), site);
   const why = ask("/pt/por-que?x");

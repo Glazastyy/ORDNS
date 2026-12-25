@@ -14,4 +14,8 @@ jobs:
         working-directory: site
     steps:
       - uses: actions/checkout@v6
-      - run: node --test && node build.mjs
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      - run: bun test && bun run build

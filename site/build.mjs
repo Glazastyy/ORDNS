@@ -1,4 +1,4 @@
-// Turns content/ into dist/. No dependencies: `node build.mjs`.
+// Turns content/ into dist/. No dependencies: `bun build.mjs`.
 
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";

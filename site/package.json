@@ -4,10 +4,10 @@
   "type": "module",
   "engines": { "node": ">=20" },
   "scripts": {
-    "build": "node build.mjs",
-    "test": "node --test",
-    "dev": "node build.mjs && wrangler dev",
-    "deploy": "node --test && node build.mjs && wrangler deploy"
+    "build": "bun build.mjs",
+    "test": "bun test",
+    "dev": "bun build.mjs && wrangler dev",
+    "deploy": "bun test && bun build.mjs && wrangler deploy"
   },
   "devDependencies": {
     "wrangler": "^4"
